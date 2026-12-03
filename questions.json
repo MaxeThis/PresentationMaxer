@@ -1,0 +1,89 @@
+{
+  "title": "Are You Smarter Than an AI?",
+  "teams": {
+    "humans": "Team Human",
+    "ai": "M.O.L.A.R."
+  },
+  "teachers": [
+    "Doctor X",
+    "Doctor Y"
+  ],
+  "lines": {
+    "aiIntro": "Machine for Oral Logic And Reasoning. Never tired. Never unsure. Occasionally wrong.",
+    "humansWin": "Smarter than an AI. For now.",
+    "aiWins": "Thank you for the training data.",
+    "tie": "Human and machine, dead even."
+  },
+  "passMark": 0.5,
+  "defaultSeconds": 20,
+  "defaultReadSeconds": 4,
+  "questions": [
+    {
+      "category": "SAMPLE · Speed round",
+      "text": "How many teeth are in a full adult set, wisdom teeth included?",
+      "choices": [
+        "28",
+        "30",
+        "32",
+        "36"
+      ],
+      "answer": 2,
+      "seconds": 2,
+      "readSeconds": 0,
+      "explain": "Sample question. 32: eight incisors, four canines, eight premolars and twelve molars.",
+      "citation": "Replace with your source.",
+      "hostLine": "OK, we can slow it down for you guys.",
+      "ai": {
+        "seconds": 0.4,
+        "quip": "Too slow, humans."
+      }
+    },
+    {
+      "category": "SAMPLE · Anatomy",
+      "text": "What is the hardest substance in the human body?",
+      "choices": [
+        "Bone",
+        "Enamel",
+        "Dentin",
+        "Cartilage"
+      ],
+      "answer": 1,
+      "explain": "Sample question. Tooth enamel is about 96% mineral, which makes it harder than bone.",
+      "citation": "Replace with your source.",
+      "ai": {
+        "quip": "Enamel. Obviously."
+      }
+    },
+    {
+      "category": "SAMPLE · Microbiology",
+      "text": "Which of these bacteria is most closely tied to tooth decay?",
+      "choices": [
+        "Escherichia coli",
+        "Streptococcus mutans",
+        "Staphylococcus aureus",
+        "Bacillus subtilis"
+      ],
+      "answer": 1,
+      "explain": "Sample question. Streptococcus mutans turns sugar into acid and sticks well to teeth.",
+      "citation": "Replace with your source.",
+      "ai": {
+        "answer": 0,
+        "quip": "Calculating… calculating…"
+      }
+    },
+    {
+      "category": "SAMPLE · Home care",
+      "text": "How long should a good tooth brushing last?",
+      "choices": [
+        "30 seconds",
+        "1 minute",
+        "2 minutes",
+        "10 minutes"
+      ],
+      "answer": 2,
+      "explain": "Sample question. Two minutes, twice a day, is the usual advice.",
+      "citation": "Replace with your source.",
+      "ai": {}
+    }
+  ]
+}
