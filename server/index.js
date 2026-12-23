@@ -321,9 +321,15 @@ function isLocal(req) {
   const proxied = req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.headers['cf-ray'];
   return loop && !proxied;
 }
+// Is the page that asks this laptop's own? One from somewhere else, open in the presenter's browser, is not.
+const ownPage = (req) => {
+  if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host || '')) return false;
+  const o = req.headers.origin; if (!o) return true;
+  try { return new URL(o).host === req.headers.host; } catch { return false; }
+};
 function isHost(req, key) {
   if (HOST_KEY) return key === HOST_KEY;
-  return isLocal(req);
+  return isLocal(req) && ownPage(req);
 }
 
 app.get('/host', (req, res) => {
@@ -493,8 +499,13 @@ wss.on('connection', (ws, req) => {
   asks.hello(sock);
   remote.hello(sock);
 
+  ws.on('error', () => ws.terminate()); // a broken frame ends that link, not the server
   ws.on('message', (data) => {
     let m; try { m = JSON.parse(String(data)); } catch { return; }
+    if (!m || typeof m !== 'object') return;
+    try { handle(m); } catch (e) { console.error('A message was dropped: ' + e.message); } // one bad message must not stop the show
+  });
+  const handle = (m) => {
     if (sock.role === 'remote') { if (!Array.isArray(m)) remote.phoneMessage(sock, m); return; }
     if (Array.isArray(m)) return arena.message(sock, m); // arrays belong to the Questions game
     if (sock.role === 'host') return hostMessage(m, sock);
@@ -535,7 +546,7 @@ wss.on('connection', (ws, req) => {
         later(800, () => lockQuestion(idx));
       }
     }
-  });
+  };
 
   ws.on('close', () => {
     sockets.delete(sock);

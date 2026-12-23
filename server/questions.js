@@ -70,7 +70,7 @@ export function createQuestions({ sockets, players, send, award }) {
   function playerMessage(sock, m) {
     if (m.type !== 'ask') return false;
     const p = players.get(sock.pid); if (!p) return true;
-    const text = String(m.text || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT);
+    const text = (typeof m.text === 'string' ? m.text : '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT);
     if (text.length < 2) { tell(p.pid, 'Type your question first.'); return true; }
     const now = Date.now();
     if (now - (lastAsk.get(p.pid) || 0) < GAP_MS) { tell(p.pid, 'One moment. You can send another in a few seconds.'); return true; }
