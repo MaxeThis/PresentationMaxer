@@ -484,6 +484,7 @@ function broadcastState() { for (const s of sockets) send(s, { type: 'state', st
 function broadcastEvent(ev, role) { for (const s of sockets) if (!role || s.role === role) send(s, { type: 'event', event: ev }); }
 
 wss.on('connection', (ws, req) => {
+  ws.on('error', () => ws.terminate()); // first of all: a broken frame ends that link, not the server, even one about to be refused
   const url = new URL(req.url, 'http://x');
   const wantsHost = url.searchParams.get('role') === 'host';
   const sock = { ws, role: wantsHost && isHost(req, url.searchParams.get('key')) ? 'host' : 'player', pid: null };
@@ -499,7 +500,6 @@ wss.on('connection', (ws, req) => {
   asks.hello(sock);
   remote.hello(sock);
 
-  ws.on('error', () => ws.terminate()); // a broken frame ends that link, not the server
   ws.on('message', (data) => {
     let m; try { m = JSON.parse(String(data)); } catch { return; }
     if (!m || typeof m !== 'object') return;
