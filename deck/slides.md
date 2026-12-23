@@ -1,62 +1,52 @@
-# PresentationMaxer
+# The future of presenting
 
-Sample slides. Replace them with your own.
-
----
-
-## How this deck works
-
-- Each slide is plain text in `deck/slides.md`
-- A line of three dashes starts a new slide
-- Click, Space or the right arrow moves on
-
-::pause
-
-- A line that says `::pause` holds what follows for the next click
+::title Dentistry
 
 ---
 
-## A table, if you need one
+## Into the tooth
 
-| Step | What | Notes |
-|---|---|---|
-| 1 | First thing | Sample row |
-| 2 | Second thing | Sample row |
-| 3 | Third thing | Sample row |
+::lab dive full
 
 ---
 
-## A slide with a surprise
+## Light bends
 
-- Sample bullet one
-- Sample bullet two
-- Sample bullet three
-
-::popup Low Battery | Your Mac will sleep soon unless plugged into a power outlet. | 9
-::pause
-
-- You close it and carry on
-
-::popup Low Battery | Your Mac will sleep soon unless plugged into a power outlet. | 4
-::pause
-
-- You close that one too
-
-::popup Low Battery | Your Mac will sleep soon unless plugged into a power outlet. | 1
-::show
+::lab refraction full
 
 ---
 
-## Where were we?
+## Curing light: tip size and distance
 
-- The slides pick up here after the game
-- Sample bullet
+::lab curing full
+
+---
+
+## Move the tube, watch the film
+
+::lab xray full
+
+---
+
+## Same lingual, opposite buccal
+
+::lab slob full
+
+---
+
+## Read the pan
+
+::lab pan full
+
+---
+
+# One thing tips the next
 
 ---
 
 ## One thing tips the next
 
-::dominoes baltimore
+::dominoes
 - Sugar | It starts with a snack
 - Plaque | Bacteria move in and feed
 - Acid | They turn the sugar into acid
@@ -69,13 +59,12 @@ Sample slides. Replace them with your own.
 
 ---
 
-## The outcome
+# Now it's your turn
 
-- The big domino lands here
-- Sample bullet
+::show
 
 ---
 
-# Questions?
+# The End
 
-::arena
+::end

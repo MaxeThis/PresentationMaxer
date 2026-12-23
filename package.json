@@ -1,7 +1,7 @@
 {
   "name": "presentation-maxer",
   "version": "1.0.0",
-  "description": "A plain slide deck you click through that turns into a 3D game show, a domino chain through a city, and a live phone game.",
+  "description": "A plain slide deck you click through that turns into a 3D game show, live dental X-ray demos, a domino chain, and a live phone game.",
   "scripts": {
     "start": "node server/index.js",
     "start:wifi": "TUNNEL=off node server/index.js"

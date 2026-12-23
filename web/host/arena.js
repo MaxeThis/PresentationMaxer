@@ -3,7 +3,7 @@
 // the join code over that slide. The server runs the game (server/arena.js); this screen only shows it.
 // Everything made here is taken down again when the presenter leaves the slide.
 import * as R from '/arena-rules.js';
-import { STEP, Clock, World, Food, Fx, tint, drawBlob, drawName, nameWidth, drawCrown, covered, drawGround, drawFood, drawLane, drawBrush, clock as mmss } from '/arena-kit.js';
+import { STEP, Clock, World, Food, Fx, tint, drawBlob, drawName, nameWidth, drawCrown, drawHand, covered, drawGround, drawFood, drawLane, drawBrush, clock as mmss } from '/arena-kit.js';
 
 const { W, H, HZ } = R;
 const TITLE = 'Biofilm Brawl';
@@ -41,11 +41,27 @@ const CSS = `
 #arena .a-count { font-size: 22px; font-weight: 600; color: #666; margin-top: 12px; }
 #arena .a-count b { display: block; font-family: 'Bungee', Impact, sans-serif; font-size: 44px; line-height: 1; color: #111; font-weight: 400; }
 #arena .a-url { font-size: 17px; font-weight: 600; color: #666; margin-top: 10px; word-break: break-all; line-height: 1.25; }
+#arena .a-hands { display: none; margin-top: 14px; padding: 9px 14px 8px; border: 4px solid #111; border-radius: 18px; background: #FFF3E6; pointer-events: auto; }
+#arena.hands .a-hands { display: block; }
+#arena.hands .a-rules { display: none; }
+#arena.hands .a-board { pointer-events: auto; cursor: pointer; }
+#arena .a-hh { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: #F57518; }
+#arena .a-hh svg { width: 30px; height: 30px; flex: none; }
+#arena .a-hl { list-style: none; margin: 3px 0 0; padding: 0; }
+#arena .a-hl li { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 8px; margin: 0 -8px; border-radius: 12px; font-size: 26px; font-weight: 800; cursor: pointer; }
+#arena .a-hl li:hover { background: #FFD9B0; }
+#arena .a-hl .n { flex: none; width: 32px; height: 32px; border-radius: 50%; border: 3px solid #111; background: #fff; display: grid; place-items: center; font-family: 'Bungee', Impact, sans-serif; font-size: 18px; }
+#arena .a-hl li:first-child .n { background: #F57518; color: #fff; }
+#arena .a-hl .c { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 3px solid #111; }
+#arena .a-hl .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#arena .a-hl .tag { font-size: 16px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #F57518; }
+#arena .a-hm { font-size: 16px; font-weight: 600; color: #666; margin-top: 2px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 `;
 const ICONS = {
   sugar: '<svg viewBox="0 0 34 34"><path d="M17 4 30 17 17 30 4 17Z" fill="#fff" stroke="#111" stroke-width="3" stroke-linejoin="round"/><path d="M11 17l6-6" stroke="#bbb" stroke-width="2.4" stroke-linecap="round"/></svg>',
   blob: '<svg viewBox="0 0 34 34"><path d="M17 3c5 0 7 2 9 4s5 4 5 9-2 7-4 9-5 6-10 6-7-3-9-5-5-4-5-9 2-7 4-9 5-5 10-5Z" fill="#FF8C28" stroke="#111" stroke-width="3" stroke-linejoin="round"/><circle cx="13" cy="15" r="2.2" fill="#8a4a12"/><circle cx="20" cy="20" r="2.6" fill="#8a4a12"/><circle cx="21" cy="12" r="1.8" fill="#8a4a12"/></svg>',
   brush: '<svg viewBox="0 0 34 34"><rect x="2" y="13" width="21" height="8" rx="3" fill="#FF8C28" stroke="#111" stroke-width="2.6"/><rect x="17" y="8" width="15" height="18" rx="5" fill="#fff" stroke="#111" stroke-width="2.6"/><circle cx="22" cy="14" r="1.9" fill="#111"/><circle cx="27" cy="14" r="1.9" fill="#111"/><circle cx="22" cy="20" r="1.9" fill="#111"/><circle cx="27" cy="20" r="1.9" fill="#111"/></svg>',
+  hand: '<svg viewBox="0 0 34 34"><path d="M10 31V17l-4-5a2.300 2.300 0 0 1 3.600-2.900l2.400 2.900V6a2.200 2.200 0 0 1 4.400 0v-1.500a2.200 2.200 0 0 1 4.400 0V6a2.200 2.200 0 0 1 4.400 0v2a2.200 2.200 0 0 1 4.400 0v12c0 5-2 8-3.600 11Z" fill="#fff" stroke="#111" stroke-width="2.600" stroke-linejoin="round"/></svg>',
 };
 
 export class HostArena {
@@ -91,8 +107,13 @@ export class HostArena {
     else if (m.k === 'food') this.food.set(m.food);
     else if (m.k === 'round') { this.round = m.round; this.brush = m.brush; if (m.food) this.food.set(m.food); this.paintRound(); }
     else if (m.k === 'brush') this.brush = m.b;
+    else if (m.k === 'hands') { this.hands = m.h || []; this.paintHands(); }
+    else if (m.k === 'called') { const who = this.roster.get(m.id); this.calledNote = who ? { name: who.name, id: m.id, at: performance.now() } : null; }
     return true;
   }
+  // The presenter calls on a raised hand: it comes down, and that player's blob grows and is safe while they talk.
+  call(id) { if (this.live && this.hands && this.hands.includes(id)) this.send(['call', id]); }
+  callNext() { if (this.live && this.hands && this.hands.length) { this.send(['call', this.hands[0]]); return true; } return false; }
   ask() { return new Promise((res) => { this.asks.push(res); this.send(['?']); }); } // the server's own numbers, for testing
 
   // ------------------------------------------------------------ up and down
@@ -105,6 +126,7 @@ export class HostArena {
         <div class="a-title">Biofilm<br>Brawl</div>
         <div class="a-tag">Play it on your phone</div>
         <ul class="a-rules"><li>${ICONS.sugar}Eat sugar to grow</li><li>${ICONS.blob}Swallow smaller plaque</li><li>${ICONS.brush}Dodge the toothbrush</li></ul>
+        <div class="a-hands"><div class="a-hh">${ICONS.hand}Hands up</div><ol class="a-hl"></ol><div class="a-hm"></div></div>
         <div class="a-round"><span class="a-rn">Round 1</span><span class="a-time">0:00</span></div>
         <div class="a-bar"><i></i></div>
         <div class="a-h">Top five</div>
@@ -118,6 +140,18 @@ export class HostArena {
     this.rows = [...root.querySelectorAll('.a-top li')];
     this.clock = new Clock(); this.world = new World(); this.food = new Food(); this.fx = new Fx();
     this.roster = new Map(); this.list = []; this.put = []; this.events = []; this.round = null; this.brush = null; this.top = []; this.count = 0; this.lastQr = null;
+    this.hands = []; this.handAt = new Map(); this.calledNote = null;
+    // A click on a name in the list, or on a blob with its hand up, calls on that player. While any hand is up,
+    // a click on the board never turns the slide.
+    this.q('.a-hands').addEventListener('click', (e) => { e.stopPropagation(); const li = e.target.closest('li[data-id]'); if (li) this.call(Number(li.dataset.id)); });
+    this.q('.a-board').addEventListener('click', (e) => {
+      if (!this.hands.length) return;
+      e.stopPropagation();
+      const box = this.canvas.getBoundingClientRect(), x = ((e.clientX - box.left) / box.width) * W, y = ((e.clientY - box.top) / box.height) * H;
+      let best = null, bd = Infinity;
+      for (const b of this.list) { if (!this.handAt.has(b.id)) continue; const d = Math.hypot(b.x - x, b.y - y) - Math.max(b.r * 2.2, 110); if (d < 0 && d < bd) { bd = d; best = b; } }
+      if (best) this.call(best.id);
+    });
     this.perfData = { n: 0, draw: 0, drawMax: 0, gap: 0, gapMax: 0, over20: 0 }; this.lastNow = 0; this.lastSide = 0;
     this.live = true;
     addEventListener('resize', this.layout); this.layout();
@@ -138,7 +172,7 @@ export class HostArena {
     if (this.canvas) { this.canvas.width = this.canvas.height = 0; } // hand the picture memory back now
     if (this.root) this.root.remove();
     this.root = this.canvas = this.ctx = this.rows = this.q = null;
-    this.clock = this.world = this.food = this.fx = this.roster = this.list = this.put = this.events = this.round = this.brush = this.top = null;
+    this.clock = this.world = this.food = this.fx = this.roster = this.list = this.put = this.events = this.round = this.brush = this.top = this.hands = this.handAt = this.calledNote = null;
   }
   layout() {
     if (!this.root) return;
@@ -155,8 +189,8 @@ export class HostArena {
   begin(m) {
     this.clock = new Clock(); this.world = new World(); this.fx = new Fx(); this.events = [];
     this.roster = new Map(m.roster.map(([id, name, tn]) => [id, { name, tint: tn }]));
-    this.food.set(m.food); this.round = m.round; this.brush = m.brush; this.top = [];
-    this.paintRound();
+    this.food.set(m.food); this.round = m.round; this.brush = m.brush; this.top = []; this.hands = m.hands || [];
+    this.paintRound(); this.paintHands();
   }
   packet(m) {
     if (m[0] === 'h') {
@@ -168,6 +202,23 @@ export class HostArena {
     }
   }
   paintRound() { if (this.round) this.q('.a-rn').textContent = 'Round ' + this.round.n; }
+  paintHands() { // the line of raised hands, first up first
+    const h = this.hands, ol = this.q('.a-hl');
+    this.handAt = new Map(h.map((id, i) => [id, i + 1]));
+    this.root.classList.toggle('hands', h.length > 0);
+    ol.textContent = '';
+    h.slice(0, 3).forEach((id, i) => {
+      const who = this.roster.get(id); if (!who) return;
+      const li = document.createElement('li'); li.dataset.id = id;
+      const n = document.createElement('span'); n.className = 'n'; n.textContent = i + 1;
+      const c = document.createElement('span'); c.className = 'c'; c.style.background = tint(who.tint).fill;
+      const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = who.name;
+      li.append(n, c, nm);
+      if (i === 0) { const tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = 'First'; li.append(tag); }
+      ol.append(li);
+    });
+    this.q('.a-hm').textContent = h.length > 3 ? `+${h.length - 3} more waiting. Click one, or press H.` : 'Click a name or a hand, or press H.';
+  }
   paintTop() {
     const top = this.top;
     this.rows.forEach((li, i) => {
@@ -211,14 +262,17 @@ export class HostArena {
       const list = this.world.pose(tick, this.list); list.sort((a, b) => a.r - b.r);
       const podium = this.round && this.round.phase === 'podium';
       drawLane(ctx, this.brush, tick, t);
-      drawFood(ctx, this.food, 0, 0, W, H, t, px);
+      drawFood(ctx, this.food, 0, 0, W, H, t, px, this.brush, tick);
       for (const e of list) { const who = this.roster.get(e.id); drawBlob(ctx, e.x, e.y, e.r, e.id, t, who ? who.tint : 0, px, !!e.f); }
       // what just happened: a puff where a blob was swallowed or scrubbed
       const ev = this.events;
       while (ev.length && ev[0][0] <= tick) {
         const [, kind, id, , x, y] = ev.shift(), who = this.roster.get(id), col = who ? tint(who.tint).fill : '#999';
         if (kind === 1) this.fx.burst(x, y, col, 10, 240, 13);
-        else { this.fx.burst(x, y, '#fff', 12, 300, 15, 0.7); this.fx.burst(x, y, col, kind === 2 ? 10 : 6, 260, 11); }
+        else { // swept off by the brush: foam and bits fly the way it is going
+          const b = this.brush, v = b ? b[4] * 620 : 0, dx = b && b[1] === 0 ? v : 0, dy = b && b[1] === 1 ? v : 0;
+          this.fx.burst(x, y, '#fff', 16, 320, 17, 0.8, dx, dy); this.fx.burst(x, y, col, 14, 280, 13, 0.75, dx, dy);
+        }
       }
       this.fx.draw(ctx, dt);
       drawBrush(ctx, this.brush, tick, t);
@@ -251,6 +305,20 @@ export class HostArena {
         ctx.fillText(String(Math.ceil((r.end - head) / HZ)), W / 2, H / 2 + 40);
       }
       if (podium) this.drawPodium(ctx, t, head, px);
+      // raised hands go over the names, big enough to pick out from the back of the room
+      if (this.handAt.size && !podium) for (const e of list) { const n = this.handAt.get(e.id); if (n) { const who = this.roster.get(e.id); drawHand(ctx, e.x, e.y, e.r, e.id, t, who ? who.tint : 0, px, n, 28); } }
+      const cn = this.calledNote; // the player just called on, named across the top of the board for a few seconds
+      if (cn) {
+        const age = (now - cn.at) / 1000;
+        if (age > 4.5) this.calledNote = null;
+        else {
+          const a = Math.min(1, age * 5, (4.5 - age) * 2.5), text = cn.name + ', go ahead';
+          ctx.globalAlpha = a; ctx.font = '110px Bungee, Impact, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          const wide = Math.min(W - 160, ctx.measureText(text).width + 150);
+          ctx.fillStyle = '#F57518'; ctx.beginPath(); ctx.roundRect(W / 2 - wide / 2, 60, wide, 190, 95); ctx.fill(); ctx.lineWidth = 12; ctx.strokeStyle = '#111'; ctx.stroke();
+          ctx.fillStyle = '#fff'; ctx.fillText(text, W / 2, 162, wide - 110); ctx.globalAlpha = 1;
+        }
+      }
     }
     const cost = performance.now() - t0; P.n++; P.draw += cost; if (cost > P.drawMax) P.drawMax = cost;
   }

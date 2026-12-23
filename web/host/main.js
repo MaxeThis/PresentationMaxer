@@ -1,9 +1,12 @@
 // The presenter's screen: plain slides first, then the game show, then slides again.
+import { splitTitle } from '/title.js';
 import { Show, quadTransform } from './show.js';
 import { sfx, unlock, toggleMute, level, lag, setLate, wake, audioState, onAudio } from './sfx.js';
 import { Deck } from './deck.js';
 import { Dominoes, snapshot } from './dominoes.js';
 import { HostArena } from './arena.js';
+import { HostQuestions } from './questions.js';
+import { HostRemote } from './remote.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -46,7 +49,7 @@ deck.onChange = (s, step) => {
     if (near && backward && dom.visible) { dom.leave(snapshot(slideEl, ratio())); return; } // back out the way we came in, onto this slide
     if (near && dom.lead) return;                                                            // already on its way out
     dom.hide();
-    if (nx && nx.dominoes && nx !== domSpent) { if (!near) { domSlide = nx; dom.load(nx.dominoes, nx.title, nx.setting); } } else domSlide = null; // build the row one slide early
+    if (nx && nx.dominoes && nx !== domSpent) { if (!near) { domSlide = nx; dom.load(nx.dominoes, nx.title, nx.setting); } } else if (!(deck.slides.indexOf(domSlide) > deck.index)) domSlide = null; // build the row one slide early, if it was not made at the start (`ahead`)
   }
 };
 function crashDominoes() {
@@ -193,6 +196,7 @@ show.afterFrame = () => { if (show.portal && !pinned) slideEl.style.transform = 
 // ------------------------------------------------------------ the game overlay
 let phaseKey = '', opened = false, lastTick = 99, lastScore = { humans: 0, ai: 0 }, lastQr = '', shownNames = new Set();
 
+const foeWin = () => (sfx.robotWin());
 const TAGS = {
   humans: { dominant: 'On fire', ahead: 'In front', even: '', behind: 'Trailing', desperate: 'Needs a miracle' },
   ai: { dominant: 'Running hot', ahead: 'In front', even: '', behind: 'Recalculating', desperate: 'Overheating' },
@@ -206,7 +210,7 @@ function setIdles(s) {
 function paintScore(s) {
   $('nameH').textContent = s.teams.humans; $('nameR').textContent = s.teams.ai;
   $('numH').textContent = s.score.humans; $('numR').textContent = s.score.ai;
-  $('tagH').textContent = TAGS.humans[s.momentum.humans] || ''; $('tagR').textContent = TAGS.ai[s.momentum.ai] || '';
+  $('tagH').textContent = TAGS.humans[s.momentum.humans] || ''; $('tagR').textContent = (TAGS.ai)[s.momentum.ai] || '';
   for (const [k, el] of [['humans', $('numH')], ['ai', $('numR')]]) {
     if (s.score[k] > lastScore[k]) { const t = el.parentElement; t.classList.remove('bump'); void t.offsetWidth; t.classList.add('bump'); }
   }
@@ -221,6 +225,7 @@ function paintScore(s) {
   }
 }
 function paintLobby(s) {
+  document.body.classList.toggle('film', !!s.film); // (no phone can join: nothing on the picture says so)
   if (s.qrSvg !== lastQr) { lastQr = s.qrSvg; $('qr').innerHTML = s.qrSvg || ''; } // the server draws this picture
   $('joinurl').textContent = (s.joinUrl || '').replace(/^https?:\/\//, '');
   $('linknote').textContent = s.linkNote || '';
@@ -300,7 +305,7 @@ function render() {
   paintScore(s); paintLobby(s);
   if (k !== phaseKey) { phaseKey = k; enterPhase(s); }
   if (s.phase === 'question') {
-    $('answered').textContent = s.playerCount ? `${s.answered} of ${s.playerCount} answered` : 'No phones in. Press A to D for the class answer.';
+    $('answered').textContent = s.playerCount ? `${s.answered} of ${s.playerCount} answered` : s.film ? '' : 'No phones in. Press A to D for the class answer.';
     paintTiles(s);
   }
   if (s.phase === 'locked') paintTiles(s);
@@ -327,7 +332,7 @@ function enterPhase(s) {
   else if (ph === 'intro') {
     show.setShift(0, 0); show.setBig('logo'); sfx.whoosh();
     show.shot('cyborgLow', 1.4); A.cyborg.play('Win', 0.5); show.flash('ai', 0.7);
-    card(s.teams.ai, s.lines.aiIntro, 'var(--ai)'); after(0.6, () => sfx.robotWin());
+    card(s.teams.ai, s.lines.aiIntro, 'var(--ai)'); after(0.6, () => foeWin());
     after(4.4, () => {
       const names = s.teachers.length ? s.teachers.join(' and ') : 'Your faculty';
       show.shot('teachers', 1.4); T.forEach((t, i) => t.play('Wave', 0.4 + i * 0.15)); show.flash('humans', 0.7);
@@ -336,7 +341,7 @@ function enterPhase(s) {
     });
     after(8.8, () => {
       on('namecard', false); show.shot('duel', 1.6);
-      banner(`${s.qTotal} questions`, `Get ${pass}% of the room right and the round is yours. Miss, and the machine can take it.`, '#fff', 4200, '40%');
+      banner(`${s.qTotal} questions`, `Get ${pass}% of the room right and the round is yours. Miss, and ${'the machine'} can take it.`, '#fff', 4200, '40%');
     });
     after(13.4, () => show.shot('game', 2));
     note('Next: question 1');
@@ -390,7 +395,7 @@ function enterPhase(s) {
     } else if (r.winner === 'ai') {
       const big = m.ai === 'dominant' || r.leadChanged || r.tied;
       A.cyborg.play(big ? 'CheerBig' : 'Cheer'); T.forEach((t) => t.play(m.humans === 'desperate' ? 'DejectedBig' : 'Dejected', 0.3));
-      show.crowd.burst('groan', 3); sfx.wrong(); sfx.groan(); after(0.6, () => sfx.robotWin()); show.flash('ai', 1);
+      show.crowd.burst('groan', 3); sfx.wrong(); sfx.groan(); after(0.6, () => foeWin()); show.flash('ai', 1);
       banner(`${s.teams.ai} takes it`, swing + (r.voters ? `Only ${pct}% of you got it. You needed ${pass}%.` : 'The class missed it'), 'var(--ai)');
       show.setBig('title', { kicker: `ROUND ${n}`, text: 'AI +1', size: 200, color: '#2ee6ff' });
       show.shot('cyborg', 1.0); after(3.8, () => show.shot('game', 1.8));
@@ -429,7 +434,7 @@ function enterPhase(s) {
     } else if (w === 'ai') {
       A.cyborg.loop('Win'); T.forEach((t) => t.loop('Lose'));
       show.crowd.mood(0.3, 0.15); show.crowd.burst('groan', 3); show.sweep = 0.6; show.flash('ai', 1);
-      sfx.robotWin(); sfx.groan(2.2); after(1.2, () => sfx.fanfare());
+      foeWin(); sfx.groan(2.2); after(1.2, () => sfx.fanfare());
       banner(`${s.teams.ai} wins`, s.lines.aiWins, 'var(--ai)', 0, '26%');
       show.setBig('title', { kicker: 'WINNER', text: s.teams.ai.toUpperCase(), size: 170, color: '#2ee6ff' });
       show.shot('cyborgLow', 1.2); after(4.5, () => show.shot('wide', 2.5));
@@ -458,7 +463,7 @@ function next() {
     if (dom.lead && dom.lead.dir > 0) { dom.hurry(); return; } // a click on the way into the dominoes hurries it along
     const cur = deck.slide, nx = deck.slides[deck.index + 1];
     if (nx && nx.dominoes && cur && !cur.dominoes && !cur.show && deck.step >= cur.steps) snap = snapshot(slideEl, ratio()); // a picture of this slide for the slab
-    const r = deck.next(); if (r === 'show') enterShow(); else if (r === 'crash') crashDominoes(); return;
+    const at0 = deck.index; const r = deck.next(); if (r === 'slide') { if (at0 === 0) sfx.open(); else sfx.turn(); } if (r === 'show') enterShow(); else if (r === 'crash') crashDominoes(); return;
   }
   if (state && state.phase === 'final') exitShow(); else send({ type: 'next' });
 }
@@ -484,6 +489,9 @@ function back() {
 addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key;
+  if (mode === 'deck' && !e.shiftKey && asks.key(k)) { e.preventDefault(); return; }                       // the question queue: Q, J, A, Esc
+  if (mode === 'deck' && remote.key(k, e.shiftKey)) { e.preventDefault(); return; }                         // the phone remote's code: P, Shift+P
+  if (mode === 'deck' && (k === 'h' || k === 'H') && !e.shiftKey && arena.callNext()) { e.preventDefault(); return; } // the Questions game: call on the first raised hand
   if (k === ' ' || k === 'ArrowRight' || k === 'PageDown' || k === 'Enter') { e.preventDefault(); next(); }
   else if (k === 'ArrowLeft' || k === 'PageUp' || k === 'Backspace') { e.preventDefault(); back(); }
   else if (k === 'm' || k === 'M') { unlock(); toggleMute(); }
@@ -520,7 +528,7 @@ $('backbtn').addEventListener('click', (e) => { e.stopPropagation(); back(); });
 for (const ev of ['pointerdown', 'keydown', 'touchend']) addEventListener(ev, unlock, { capture: true, passive: true });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
 addEventListener('pageshow', wake); addEventListener('focus', wake);
-// A small note in the corner whenever sound is muted or asleep, so silence is never a surprise mid-talk.
+// A small note in the corner for a moment when sound is muted, so silence is never a surprise mid-talk.
 let soundTimer = null;
 onAudio((st) => {
   clearTimeout(soundTimer);
@@ -529,9 +537,7 @@ onAudio((st) => {
     if (!el) { el = document.createElement('div'); el.id = 'soundnote'; el.style.cssText = 'position:fixed;left:1.2vw;bottom:1.6vh;z-index:50;padding:.35em .8em;border-radius:.5em;background:rgba(12,12,14,.82);color:#fff;font:600 14px system-ui,sans-serif;pointer-events:none'; document.body.append(el); }
     el.textContent = text; el.style.display = text ? '' : 'none';
   };
-  if (st === 'muted') put('Muted. Press M for sound');
-  else if (st === 'running' || st === 'none') put('');
-  else soundTimer = setTimeout(() => { const now = audioState(); if (now !== 'running' && now !== 'none' && now !== 'muted') put('Sound is asleep. Press any key to wake it'); }, 900);
+  if (st === 'muted') { put('Muted. Press M for sound'); soundTimer = setTimeout(() => put(''), 2500); } else put(''); // (it says so once, and goes: nothing stays on the picture)
 });
 addEventListener('resize', () => { show.resize(); dom.resize(); if (mode === 'deck') fitDeck(); });
 let idle = null;
@@ -540,12 +546,15 @@ addEventListener('mousemove', () => { document.body.classList.remove('nocursor')
 // ------------------------------------------------------------ server link
 function connect() {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?role=host${key ? '&key=' + encodeURIComponent(key) : ''}`);
-  ws.onopen = () => arena.online();
+  ws.onopen = () => { arena.online(); asks.online(); remote.online(); };
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
     if (arena.msg(m)) return; // the Questions game's own messages
+    if (asks.msg(m)) return;  // the queue of questions typed on phones
+    if (remote.msg(m)) return; // the presenter's phone remote
     if (m.type === 'state') {
-      state = m.state; skew = state.now - Date.now();
+      state = m.state; skew = state.now - Date.now(); asks.paint();
+      if (state.title !== show.title) { show.setTitle(state.title); show.boot = state.boot; document.title = state.title; $('versus').textContent = splitTitle(state.title).who.replace(/\W+$/, '').replace(/^AI$/, 'the AI'); }
       if (!resumed && ready) resume();
       render();
     } else if (m.type === 'event') {
@@ -568,6 +577,16 @@ function resume() {
 const arena = new HostArena({ slideEl, send, state: () => state, ready: () => mode === 'deck' });
 { const moved = deck.onChange; deck.onChange = (s, step) => { moved(s, step); arena.want(s.arena != null && step >= s.arena); }; }
 
+// ------------------------------------------------------------ questions from the room
+// On the plain slides, phones can type a question and pin it to a slide (questions.js keeps the queue on this screen).
+const asks = new HostQuestions({ send, deck, dom, slideEl, state: () => state, mode: () => mode });
+{ const moved = deck.onChange; deck.onChange = (s, step) => { moved(s, step); asks.moved(); }; }
+
+// ------------------------------------------------------------ the presenter's phone remote
+// A phone that scans the code on this screen (P shows it) can turn the slides, jump to one, and undo (remote.js).
+const remote = new HostRemote({ send, deck, dom, mode: () => mode, state: () => state, next, back, skipGame });
+{ const moved = deck.onChange; deck.onChange = (s, step) => { moved(s, step); remote.moved(); }; }
+
 // ------------------------------------------------------------ start
 fitDeck();
 await deck.load();
@@ -581,4 +600,10 @@ try {
 } catch (err) {
   console.error(err); $('loading').textContent = 'The studio did not load: ' + err.message;
 }
-window.stai = { show, deck, dom, sfx, level, lag, setTrim, audioState, arena, enterShow, exitShow, skipGame, next, back, get state() { return state; }, get mode() { return mode; } };
+// The slow things are made while the first slides are up: the X-ray and the other big examples, then the row of dominoes.
+const spare = () => new Promise((r) => (window.requestIdleCallback ? requestIdleCallback(r, { timeout: 1200 }) : setTimeout(r, 250)));
+(async () => {
+  await deck.ahead(spare); const s = deck.slides.find((q, i) => i > deck.index && q.dominoes); await spare();
+  if (s && domSlide !== s && !dom.visible && !(deck.slide && deck.slide.dominoes)) { domSlide = s; await dom.load(s.dominoes, s.title, s.setting); }
+})().catch((e) => console.error(e));
+window.stai = { show, deck, dom, sfx, level, lag, setTrim, audioState, arena, asks, remote, enterShow, exitShow, skipGame, next, back, get state() { return state; }, get mode() { return mode; } };

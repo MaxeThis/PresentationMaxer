@@ -22,7 +22,7 @@ const two = (n) => String(n).padStart(2, '0');
 // Shape of one domino, as fractions of its height.
 const THICK = 0.16, WIDE = 0.52, GAP = 0.5;
 export const SHAPE = { THICK, WIDE, GAP };
-const SETTINGS = { baltimore: () => import('./baltimore.js') };
+const SETTINGS = {}; // places the row can stand in, by name: { park: () => import('./park.js') }. None come with the deck
 // Is the point inside the outline [x, z, x, z, ...]?
 const inPoly = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) if ((P[i + 1] > z) !== (P[j + 1] > z) && x < ((P[j] - P[i]) * (z - P[i + 1])) / (P[j + 1] - P[i + 1]) + P[i]) c = !c; return c; };
 // The way in: someone rides up from behind us on a dirt bike, smacks the slab over with a squeegee, and rides off on the
@@ -237,11 +237,7 @@ export class Dominoes {
     this.cut = new THREE.Plane(new THREE.Vector3(0, 1, 0), 1e9); this.renderer.localClippingEnabled = true;
     this.rubble = new Rubble(900); this.rubble.mat.clippingPlanes = [this.cut]; s.add(this.rubble.mesh); this.crushed = null; this.grindFx = null;
     this.lamp = new THREE.SpotLight(0xffe2bd, 0, 0, 0.42, 0.7, 1.4); s.add(this.lamp, this.lamp.target); // the bike's headlamp: dark until it rides in
-    import('./rider.js').then((m) => { // the rider is drawn by its own file; without it the slab just tips over as before
-      const r = m.buildRider(); this.seat(r); this.world.add(r.group); this.rider = r;
-      try { this.renderer.compile(this.scene, this.camera); } catch { /* it will be built on first sight */ }
-      r.group.visible = false;
-    }).catch(() => { this.rider = null; });
+    this.rider = null; // nobody rides in: the slab tips over by itself
     this.clock = new THREE.Clock();
     this.resize();
   }

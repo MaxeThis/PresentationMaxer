@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#070a1f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Remote">
+<meta name="referrer" content="no-referrer">
+<title>Slide Remote</title>
+<link rel="manifest" href="/remote.webmanifest">
+<link rel="apple-touch-icon" href="/remote-app/icon-180.png">
+<link rel="icon" href="/remote-app/icon-192.png">
+<link rel="stylesheet" href="/fonts.css">
+<style>
+  /* The presenter's remote. Every size hangs off --w and --h, the page's size held upright, so the page looks
+     the same whichever way the phone is turned (see upright() below). */
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  body { position: fixed; inset: 0; font-family: 'Outfit', system-ui, sans-serif; color: var(--text); background: var(--ink); overscroll-behavior: none; touch-action: manipulation; }
+  #app { position: fixed; left: 0; top: 0; width: var(--w, 100vw); height: var(--h, 100dvh); --u: calc(var(--w, 100vw) / 100); display: flex; flex-direction: column; gap: calc(2.6 * var(--u));
+    padding: calc(var(--pt, 0px) + 3 * var(--u)) calc(4 * var(--u)) calc(var(--pb, 0px) + 4 * var(--u));
+    background: radial-gradient(120% 70% at 50% 0%, #1b2370 0%, var(--navy) 45%, var(--ink) 100%); }
+  button { font: inherit; color: inherit; border: 0; margin: 0; padding: 0; cursor: pointer; touch-action: manipulation; }
+  button:disabled { cursor: default; }
+
+  .top { display: flex; align-items: center; justify-content: space-between; gap: calc(2 * var(--u)); min-height: calc(11 * var(--u)); }
+  .where { display: flex; align-items: center; gap: calc(2 * var(--u)); font-weight: 800; font-size: calc(4.4 * var(--u)); min-width: 0; }
+  .where i { flex: none; width: calc(2.6 * var(--u)); height: calc(2.6 * var(--u)); border-radius: 50%; background: var(--ok); }
+  .where.off i { background: var(--bad); }
+  .where span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .undo { flex: none; display: flex; align-items: center; gap: calc(1.6 * var(--u)); height: calc(11 * var(--u)); padding: 0 calc(4 * var(--u)) 0 calc(3.2 * var(--u)); border-radius: 99px;
+    background: #fff; color: #111; font-weight: 800; font-size: calc(4.4 * var(--u)); box-shadow: 0 calc(.9 * var(--u)) 0 rgba(0,0,0,.45); }
+  .undo svg { width: calc(5.4 * var(--u)); height: calc(5.4 * var(--u)); }
+  .undo:active { transform: translateY(calc(.6 * var(--u))); box-shadow: 0 calc(.3 * var(--u)) 0 rgba(0,0,0,.45); }
+  .undo:disabled { background: rgba(255,255,255,.1); color: rgba(255,255,255,.35); box-shadow: none; transform: none; }
+
+  .pic { position: relative; flex: none; width: 100%; aspect-ratio: 16 / 9; border-radius: calc(3 * var(--u)); background: #0a0e2c; border: 1.5px solid var(--line); overflow: hidden; }
+  .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #fff; display: none; }
+  .pic.has img { display: block; }
+  .pic .none { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: calc(6 * var(--u)); font-family: 'Bungee', sans-serif; font-size: calc(5.4 * var(--u)); line-height: 1.15; color: var(--text); }
+  .pic.has .none { display: none; }
+  .now { flex: none; min-height: calc(17 * var(--u)); }
+  .now h1 { margin: 0; font-size: calc(6 * var(--u)); font-weight: 800; line-height: 1.12; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .now p { margin: calc(1.2 * var(--u)) 0 0; font-size: calc(4 * var(--u)); color: var(--dim); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .now p b { color: var(--ai); font-weight: 800; }
+
+  .list-open { flex: none; height: calc(13 * var(--u)); border-radius: calc(3.4 * var(--u)); background: rgba(21,27,77,.9); border: 1.5px solid var(--line); font-weight: 800; font-size: calc(4.6 * var(--u));
+    display: flex; align-items: center; justify-content: center; gap: calc(2.4 * var(--u)); }
+  .list-open svg { width: calc(5.4 * var(--u)); height: calc(5.4 * var(--u)); }
+  .list-open:active { background: #232b78; }
+  .list-open.warn { border-color: var(--human); color: var(--human); }
+  .list-open.warn svg { display: none; }
+  .pads { flex: 1; min-height: 0; display: flex; gap: calc(3 * var(--u)); }
+  .pad { border-radius: calc(5 * var(--u)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(1.5 * var(--u)); font-family: 'Bungee', sans-serif; }
+  .pad svg { width: calc(13 * var(--u)); height: calc(13 * var(--u)); }
+  .pad small { font-family: 'Outfit', sans-serif; font-weight: 800; font-size: calc(3.5 * var(--u)); opacity: .7; letter-spacing: .02em; }
+  .back { flex: 0 0 27%; background: rgba(21,27,77,.9); border: 1.5px solid var(--line); font-size: calc(5 * var(--u)); box-shadow: 0 calc(1.4 * var(--u)) 0 rgba(0,0,0,.4); }
+  .back svg { width: calc(9 * var(--u)); height: calc(9 * var(--u)); }
+  .next { flex: 1; background: var(--human); color: #2a1700; font-size: calc(10 * var(--u)); box-shadow: 0 calc(1.4 * var(--u)) 0 #b87400; }
+  .pad:active { transform: translateY(calc(1 * var(--u))); box-shadow: 0 calc(.4 * var(--u)) 0 rgba(0,0,0,.4); }
+  .next:active { box-shadow: 0 calc(.4 * var(--u)) 0 #b87400; }
+  .pad:disabled { opacity: .35; transform: none; }
+  #app.dead .pads, #app.dead .list-open, #app.dead .undo { opacity: .35; pointer-events: none; }
+
+  .toast { position: absolute; left: 50%; top: calc(var(--pt, 0px) + 17 * var(--u)); transform: translate(-50%, calc(-4 * var(--u))); max-width: 88%; padding: calc(2.4 * var(--u)) calc(4.4 * var(--u)); border-radius: 99px; background: #fff; color: #111;
+    font-weight: 800; font-size: calc(4 * var(--u)); text-align: center; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 6; box-shadow: 0 calc(2 * var(--u)) calc(6 * var(--u)) rgba(0,0,0,.5); }
+  .toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+  /* the list of slides, to jump to one */
+  .sheet { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; background: var(--ink); padding: calc(var(--pt, 0px) + 3 * var(--u)) 0 0; transform: translateY(102%); transition: transform .28s cubic-bezier(.2,.9,.2,1); }
+  .sheet.on { transform: none; }
+  .sheet .bar { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 calc(4 * var(--u)) calc(3 * var(--u)); min-height: calc(14 * var(--u)); }
+  .sheet .bar b { font-size: calc(5.4 * var(--u)); font-weight: 800; }
+  .sheet .close { height: calc(11 * var(--u)); padding: 0 calc(5 * var(--u)); border-radius: 99px; background: rgba(255,255,255,.12); font-weight: 800; font-size: calc(4.4 * var(--u)); }
+  .rows { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 0 calc(4 * var(--u)) calc(var(--pb, 0px) + 6 * var(--u)); }
+  .row { width: 100%; display: flex; align-items: center; gap: calc(3.4 * var(--u)); min-height: calc(16 * var(--u)); padding: calc(2.4 * var(--u)) calc(3.4 * var(--u)); margin-bottom: calc(2 * var(--u)); border-radius: calc(3.4 * var(--u));
+    background: rgba(21,27,77,.9); border: 1.5px solid var(--line); text-align: left; }
+  .row:active { background: #232b78; }
+  .row .n { flex: none; width: calc(9.5 * var(--u)); height: calc(9.5 * var(--u)); border-radius: 50%; background: #0a0e2c; border: 1.5px solid var(--line); display: grid; place-items: center; font-family: 'Bungee', sans-serif; font-size: calc(4.2 * var(--u)); }
+  .row .t { flex: 1; min-width: 0; }
+  .row .t b { display: block; font-size: calc(4.6 * var(--u)); font-weight: 800; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .t small { display: block; margin-top: calc(.6 * var(--u)); font-size: calc(3.4 * var(--u)); font-weight: 600; color: var(--dim); }
+  .row .tag { flex: none; font-size: calc(3.2 * var(--u)); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--human); }
+  .row.here { border-color: var(--human); background: #2a2350; }
+  .row.here .n { background: var(--human); color: #2a1700; border-color: var(--human); }
+
+  /* not paired yet, and the tip about the home screen */
+  .gate { position: absolute; inset: 0; z-index: 8; display: none; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: calc(4 * var(--u)); padding: calc(8 * var(--u)); background: var(--ink); }
+  .gate.on { display: flex; }
+  .gate h2 { margin: 0; font-family: 'Bungee', sans-serif; font-size: calc(7 * var(--u)); line-height: 1.1; }
+  .gate p { margin: 0; font-size: calc(4.6 * var(--u)); line-height: 1.4; color: var(--dim); }
+  .gate kbd { font: inherit; font-weight: 800; color: #111; background: #fff; border-radius: calc(1.4 * var(--u)); padding: 0 calc(2 * var(--u)); }
+  .tip { position: absolute; left: calc(4 * var(--u)); right: calc(4 * var(--u)); bottom: calc(var(--pb, 0px) + 4 * var(--u)); z-index: 7; display: none; padding: calc(4 * var(--u)); border-radius: calc(4 * var(--u)); background: #fff; color: #111;
+    box-shadow: 0 calc(2 * var(--u)) calc(8 * var(--u)) rgba(0,0,0,.6); }
+  .tip.on { display: block; }
+  .tip b { display: block; font-size: calc(4.8 * var(--u)); font-weight: 800; }
+  .tip p { margin: calc(1.4 * var(--u)) 0 calc(3 * var(--u)); font-size: calc(4 * var(--u)); line-height: 1.35; color: #444; }
+  .tip button { height: calc(11 * var(--u)); padding: 0 calc(6 * var(--u)); border-radius: 99px; background: #111; color: #fff; font-weight: 800; font-size: calc(4.2 * var(--u)); }
+  video.awake { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="app" class="dead">
+  <div class="top">
+    <div class="where off"><i></i><span>Connecting…</span></div>
+    <button class="undo" disabled aria-label="Undo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7 4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 0 12"/></svg>Undo</button>
+  </div>
+  <div class="pic"><img alt=""><div class="none"></div></div>
+  <div class="now"><h1></h1><p></p></div>
+  <button class="list-open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Jump to a slide</span></button>
+  <div class="pads">
+    <button class="pad back" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5 8 12l7 7"/></svg>Back</button>
+    <button class="pad next" aria-label="Next"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>Next<small></small></button>
+  </div>
+  <div class="toast"></div>
+  <div class="sheet"><div class="bar"><b>Jump to a slide</b><button class="close">Close</button></div><div class="rows"></div></div>
+  <div class="tip"><b>Make it an app</b><p></p><button>Got it</button></div>
+  <div class="gate"><h2>Slide Remote</h2><p class="g1"></p><p class="g2"></p></div>
+  <video class="awake" playsinline loop title="Slide Remote" src="/remote-app/awake.mp4" preload="none"></video>
+</div>
+<script>
+'use strict';
+const $ = (s) => document.querySelector(s), app = $('#app');
+const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* private window */ } } };
+const KEY = /^[A-Za-z0-9_-]{20,64}$/;
+
+// ------------------------------------------------------------ upright, whichever way the phone is turned
+// A phone cannot be told to stay upright from a web page (an installed Android app can; it reads the manifest).
+// So when the phone is turned on its side, the whole page is turned back the other way and sized to the
+// screen's long side. The buttons then sit exactly where they were.
+const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+function tall() { const e = document.createElement('div'); e.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:100lvh;visibility:hidden'; document.body.append(e); const r = e.getBoundingClientRect().height; e.remove(); return r || 0; }
+let held = null;
+function upright() {
+  const touch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+  // As a home screen app an iPhone gives the page the whole screen but reports its height short by the status
+  // bar, which would leave a dead strip at the bottom. The 'large viewport' unit has the true height there.
+  const w = innerWidth, h = Math.max(innerHeight, standalone ? tall() : 0);
+  const side = touch && w > h * 1.05;
+  const angle = side ? ((screen.orientation && typeof screen.orientation.angle === 'number' ? screen.orientation.angle : Number(window.orientation) || 90) + 360) % 360 : 0;
+  const W = side ? h : w, H = side ? w : h, s = app.style;
+  s.setProperty('--w', W + 'px'); s.setProperty('--h', H + 'px');
+  const cs = getComputedStyle(document.documentElement), inset = (n) => parseFloat(cs.getPropertyValue(n)) || 0;
+  // the notch and the home bar keep to the phone's own ends, so when it is on its side they are at the left and right of the window
+  // (once the phone has been held upright, its own top and bottom gaps are kept, so nothing shifts when it is turned)
+  if (!side) held = { top: inset('--sat'), bottom: inset('--sab') };
+  const top = !side ? held.top : held ? held.top : angle === 90 ? inset('--sal') : inset('--sar'), bottom = !side ? held.bottom : held ? held.bottom : angle === 90 ? inset('--sar') : inset('--sal');
+  s.setProperty('--pt', top + 'px'); s.setProperty('--pb', bottom + 'px');
+  if (side) { s.left = (w - W) / 2 + 'px'; s.top = (h - H) / 2 + 'px'; s.transform = `rotate(${angle === 90 ? -90 : 90}deg)`; }
+  else { s.left = s.top = '0px'; s.transform = ''; }
+}
+{ const st = document.createElement('style'); st.textContent = ':root{--sat:env(safe-area-inset-top);--sab:env(safe-area-inset-bottom);--sal:env(safe-area-inset-left);--sar:env(safe-area-inset-right)}'; document.head.append(st); }
+upright();
+for (const ev of ['resize', 'orientationchange']) addEventListener(ev, () => { upright(); setTimeout(upright, 250); });
+setInterval(upright, 1000); // a home screen app on an iPhone can change its size at launch without saying so
+if (screen.orientation) { try { screen.orientation.addEventListener('change', upright); screen.orientation.lock('portrait').catch(() => {}); } catch { /* not on this phone */ } }
+
+// ------------------------------------------------------------ awake while it is in the hand
+// A page on a secure address can ask the screen to stay on. On the room's network (plain http) it cannot, so a
+// tiny silent film plays out of sight instead, which keeps most phones awake. It can only start on a tap.
+let lock = null, film = false;
+async function awake() {
+  if (document.hidden) return;
+  if (navigator.wakeLock) { try { if (!lock) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } return; } catch { lock = null; } }
+  const v = $('video.awake'); if (v.paused) v.play().then(() => { film = true; }).catch(() => {});
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { awake(); if (!ws || ws.readyState > 1) connect(); } });
+addEventListener('pointerdown', awake, { capture: true, passive: true });
+
+// ------------------------------------------------------------ the link to the laptop
+const params = new URLSearchParams(location.search);
+let key = KEY.test(params.get('k') || '') ? params.get('k') : (KEY.test(store.get('stai.remoteKey') || '') ? store.get('stai.remoteKey') : '');
+let code = params.get('c') || '';
+let ws = null, S = null, hostOpen = false, frames = new Map(), retry = null, tries = 0;
+// Paired: remember the key and open the page again with the key in its address. The laptop then sends the page
+// with the key in its manifest, so the home screen app opens already paired. (An iPhone reads the manifest when
+// the page loads, so a key added to this page afterwards would come too late.)
+let moving = false;
+function keep(k) { key = k; store.set('stai.remoteKey', k); if (params.get('k') !== k) { moving = true; location.replace('/remote?k=' + k); } }
+if (key) keep(key);
+function gate(a, b) { $('.gate').classList.toggle('on', !!a); $('.g1').textContent = a || ''; $('.g2').innerHTML = b || ''; }
+function connect() {
+  clearTimeout(retry);
+  if (moving) return;
+  if (!key && !code) { gate('This phone is not paired yet.', 'On the laptop, press <kbd>P</kbd> on a slide and scan the code it shows.'); return; }
+  const q = new URLSearchParams({ role: 'remote' }); if (key) q.set('k', key); if (code) q.set('c', code);
+  const sock = ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?${q}`);
+  sock.onopen = () => { tries = 0; gate(''); paint(); };
+  sock.onmessage = (e) => {
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (!m || Array.isArray(m)) return;
+    if (m.type === 'paired' && KEY.test(m.k || '')) { code = ''; keep(m.k); }
+    else if (m.type === 'rstate') { hostOpen = !!m.host; S = m.s || S; paint(); tip(); }
+    else if (m.type === 'rnote') toast(m.text);
+    else if (m.type === 'deck') { frames = new Map((m.frames || []).map((f) => [f[0] + '-' + f[1], f[2]])); paintPic(); } // the small pictures of the slides shown so far
+  };
+  sock.onclose = (e) => {
+    if (ws !== sock || moving) return;
+    ws = null; paint();
+    if (e.code === 4003) { // the laptop does not know this phone (any more), or the code has been used
+      key = ''; code = ''; store.set('stai.remoteKey', null); history.replaceState(null, '', '/remote');
+      gate('This phone is not paired.', 'On the laptop, press <kbd>P</kbd> on a slide and scan the code it shows. Each code works once.');
+      return;
+    }
+    retry = setTimeout(connect, Math.min(4000, 400 + 400 * tries++));
+  };
+}
+const send = (m) => { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(m)); return true; } toast('Not connected. Trying again…'); return false; };
+const rc = (cmd, more) => send({ type: 'rc', cmd, ...more });
+
+// ------------------------------------------------------------ what it shows
+let toastTimer = null;
+function toast(text) { const t = $('.toast'); t.textContent = text; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 2400); }
+const KIND = { dominoes: 'Dominoes', show: 'Game show', arena: 'Questions game', lab: 'Lab' };
+let shownPic = '';
+function paintPic() {
+  const pic = $('.pic'), img = pic.querySelector('img');
+  const inGame = S && S.mode !== 'deck' && S.mode !== 'crashing';
+  const k = S && !inGame ? S.index + '-' + S.step : '', v = k && frames.get(k);
+  const url = v ? `/frame/${k}?v=${v}` : '';
+  if (url !== shownPic) { shownPic = url; if (url) { img.onload = () => { if (shownPic === url) pic.classList.add('has'); }; img.onerror = () => pic.classList.remove('has'); img.src = url; } else pic.classList.remove('has'); }
+  const cur = S && S.slides[S.index];
+  pic.querySelector('.none').textContent = !S ? '' : inGame ? 'Game show' : cur && cur.kind === 'arena' ? 'Questions game' : (cur && cur.title) || 'Slide ' + (S.index + 1);
+}
+function paint() {
+  const live = !!ws && ws.readyState === 1, ok = live && hostOpen && !!S;
+  app.classList.toggle('dead', !ok);
+  const where = $('.where');
+  where.classList.toggle('off', !ok);
+  where.querySelector('span').textContent = !live ? 'Connecting…' : !hostOpen ? 'Open the slides on the laptop' : !S ? 'Waiting for the slides…' : `Slide ${S.index + 1} of ${S.count}`;
+  $('.undo').disabled = !(ok && S.canUndo);
+  if (!S) { paintPic(); return; }
+  const cur = S.slides[S.index] || { title: '', steps: 0, kind: 'slide' }, nx = S.slides[S.index + 1];
+  const inGame = S.mode === 'show' || S.mode === 'entering' || S.mode === 'leaving', running = S.mode === 'show' && S.phase && S.phase !== 'lobby';
+  let title = cur.title || 'Slide ' + (S.index + 1), sub = '', up = '';
+  if (inGame) { title = 'Game show'; sub = S.mode === 'entering' ? 'Starting…' : S.mode === 'leaving' ? 'Back to the slides…' : S.phase === 'lobby' ? 'Lobby: Next starts the game' : S.phase === 'final' ? 'Final score: Next goes back to the slides' : 'Next moves the game on'; }
+  else {
+    if (cur.kind === 'dominoes' && cur.parts) { title = cur.parts[S.step] || title; sub = `Domino ${S.step + 1} of ${cur.parts.length}`; }
+    else if (S.steps > 0) sub = `Step ${S.step + 1} of ${S.steps + 1}`;
+    if (S.step < S.steps) up = cur.kind === 'dominoes' && cur.parts ? cur.parts[S.step + 1] : 'more on this slide';
+    else if (cur.kind === 'show') up = 'the game show';
+    else if (nx) up = nx.kind === 'arena' ? 'Questions game' : nx.title || 'Slide ' + (S.index + 2);
+    else up = '';
+  }
+  $('.now h1').textContent = title;
+  const p = $('.now p'); p.textContent = '';
+  if (inGame) p.textContent = sub;
+  else if (!up) p.textContent = sub ? sub + '  ·  the last one' : 'The last slide';
+  else { if (sub) p.append(sub + '  ·  '); p.append('Next: '); const b = document.createElement('b'); b.textContent = up; p.append(b); }
+  $('.next small').textContent = inGame ? '' : S.step < S.steps ? '' : cur.kind === 'show' ? 'starts the game' : '';
+  $('.back').disabled = !!running;
+  const lo = $('.list-open'); lo.classList.toggle('warn', inGame);
+  lo.querySelector('span').textContent = inGame ? (armed ? 'Tap again to skip the game' : 'Skip the game') : 'Jump to a slide';
+  if (inGame && $('.sheet').classList.contains('on')) sheet(false);
+  paintPic(); if ($('.sheet').classList.contains('on')) rows();
+}
+function rows() {
+  const box = $('.rows'); box.textContent = '';
+  S.slides.forEach((s, i) => {
+    const b = document.createElement('button'); b.className = 'row' + (i === S.index ? ' here' : '');
+    const n = document.createElement('span'); n.className = 'n'; n.textContent = i + 1;
+    const t = document.createElement('span'); t.className = 't'; const tb = document.createElement('b'); tb.textContent = s.kind === 'arena' && !s.title ? 'Questions game' : s.title || 'Slide ' + (i + 1); t.append(tb);
+    const more = [KIND[s.kind], s.steps > 0 ? (s.kind === 'dominoes' ? s.steps + 1 + ' dominoes' : s.steps + 1 + ' steps') : ''].filter(Boolean).join(' · ');
+    if (more) { const sm = document.createElement('small'); sm.textContent = more; t.append(sm); }
+    b.append(n, t);
+    if (i === S.index) { const tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = 'Here'; b.append(tag); }
+    b.addEventListener('click', () => { if (i !== S.index || S.step !== 0) rc('go', { index: i, step: 0 }); sheet(false); });
+    box.append(b);
+  });
+}
+function sheet(on) {
+  $('.sheet').classList.toggle('on', on);
+  if (on && S) { rows(); const here = $('.row.here'); if (here) here.scrollIntoView({ block: 'center' }); }
+}
+function tip() { // in the browser, until it is waved away: how to keep it as an app
+  if (!key || $('.tip').classList.contains('on') || standalone || store.get('stai.remoteTip')) return;
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  $('.tip p').textContent = ios ? 'Tap Share, then Add to Home Screen. It then opens full screen, already paired, with no address bar to bump.' : 'Open the browser menu and choose Add to Home screen. It then opens full screen, already paired.';
+  $('.tip').classList.add('on');
+}
+
+// ------------------------------------------------------------ the buttons
+let armed = false, armTimer = null;
+$('.next').addEventListener('click', () => rc('next'));
+$('.back').addEventListener('click', () => rc('back'));
+$('.undo').addEventListener('click', () => rc('undo'));
+$('.list-open').addEventListener('click', () => {
+  if (!S) return;
+  const inGame = S.mode === 'show' || S.mode === 'entering' || S.mode === 'leaving';
+  if (!inGame) { sheet(true); return; }
+  if (armed) { armed = false; clearTimeout(armTimer); rc('skip'); } else { armed = true; armTimer = setTimeout(() => { armed = false; paint(); }, 3000); }
+  paint();
+});
+$('.sheet .close').addEventListener('click', () => sheet(false));
+$('.tip button').addEventListener('click', () => { $('.tip').classList.remove('on'); store.set('stai.remoteTip', '1'); });
+document.addEventListener('gesturestart', (e) => e.preventDefault()); // no pinch zoom
+document.addEventListener('dblclick', (e) => e.preventDefault());
+connect();
+</script>
+</body>
+</html>

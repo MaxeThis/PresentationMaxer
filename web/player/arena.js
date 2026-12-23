@@ -6,7 +6,7 @@
 // eased toward the server's answer. Everything else is drawn about a tenth of a second in the past, moving
 // smoothly between the pictures the server sends. That keeps it playable on a slow link.
 import * as R from './arena-rules.js';
-import { STEP, Clock, World, Food, Fx, tint, drawBlob, drawName, nameWidth, drawCrown, covered, drawGround, drawFood, drawLane, drawBrush, clock as mmss } from './arena-kit.js';
+import { STEP, Clock, World, Food, Fx, tint, drawBlob, drawName, nameWidth, drawCrown, drawHand, covered, drawGround, drawFood, drawLane, drawBrush, brushGone, clock as mmss } from './arena-kit.js';
 
 const { W, H, HZ } = R;
 const QS = new URLSearchParams(location.search);
@@ -51,12 +51,21 @@ html.arena-on .offline { z-index: 60; }
 #arena .a-card li .sz { font-weight: 600; color: #666; }
 #arena .a-card li.rule { font-weight: 600; font-size: 17px; border: 0; padding: 5px 0; }
 #arena .a-card li.rule svg { width: 28px; height: 28px; flex: none; }
+#arena .a-hand { position: absolute; right: max(14px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 8px; height: 60px; padding: 0 16px 0 12px;
+  font: inherit; font-weight: 800; font-size: 17px; color: #111; background: rgba(255,255,255,.96); border: 3px solid #111; border-radius: 99px; box-shadow: 0 4px 0 rgba(0,0,0,.25); touch-action: none; }
+#arena .a-hand svg { width: 34px; height: 34px; flex: none; pointer-events: none; }
+#arena .a-hand span { pointer-events: none; white-space: nowrap; }
+#arena .a-hand.up { background: #F57518; color: #fff; }
+#arena .a-hand.up svg { animation: a-wave .7s ease-in-out infinite; transform-origin: 50% 90%; }
+@keyframes a-wave { 50% { transform: rotate(16deg); } }
+#arena .a-card.a-call { top: 30%; }
 #arena-note { background: #FF8C28; color: #1a1205; font-weight: 800; font-size: 16px; line-height: 1.3; border-radius: 14px; padding: 12px 14px; text-align: center; }
 `;
 const ICONS = {
   sugar: '<svg viewBox="0 0 34 34"><path d="M17 4 30 17 17 30 4 17Z" fill="#fff" stroke="#111" stroke-width="3" stroke-linejoin="round"/></svg>',
   blob: '<svg viewBox="0 0 34 34"><path d="M17 3c5 0 7 2 9 4s5 4 5 9-2 7-4 9-5 6-10 6-7-3-9-5-5-4-5-9 2-7 4-9 5-5 10-5Z" fill="#FF8C28" stroke="#111" stroke-width="3" stroke-linejoin="round"/></svg>',
   brush: '<svg viewBox="0 0 34 34"><rect x="2" y="13" width="21" height="8" rx="3" fill="#FF8C28" stroke="#111" stroke-width="2.6"/><rect x="17" y="8" width="15" height="18" rx="5" fill="#fff" stroke="#111" stroke-width="2.6"/></svg>',
+  hand: '<svg viewBox="0 0 34 34"><path d="M10 31V17l-4-5a2.300 2.300 0 0 1 3.600-2.900l2.400 2.900V6a2.200 2.200 0 0 1 4.400 0v-1.500a2.200 2.200 0 0 1 4.400 0V6a2.200 2.200 0 0 1 4.400 0v2a2.200 2.200 0 0 1 4.400 0v12c0 5-2 8-3.600 11Z" fill="#fff" stroke="#111" stroke-width="2.600" stroke-linejoin="round"/></svg>',
 };
 
 let sock = null;   // the page's link to the server
@@ -117,6 +126,14 @@ function handle(m) {
   else if (m.k === 'food') A.food.set(m.food);
   else if (m.k === 'round') { A.round = m.round; A.brush = m.brush; if (m.food) A.food.set(m.food); paintCards(); }
   else if (m.k === 'brush') A.brush = m.b;
+  else if (m.k === 'hands') { A.hands = m.h || []; paintHand(); }
+  else if (m.k === 'called') {
+    if (m.id === A.me) { // the presenter has called on you
+      const card = A.q('.a-call'); card.innerHTML = `<h3>You're up!</h3><p>Ask your question out loud.</p><p>+${m.gain} size, and nothing can swallow you while you talk.</p>`;
+      card.classList.add('on'); clearTimeout(A.callTimer); A.callTimer = setTimeout(() => { if (A && A.el) A.q('.a-call').classList.remove('on'); }, 6000);
+      if (navigator.vibrate) navigator.vibrate([60, 60, 60]);
+    }
+  }
 }
 
 // ------------------------------------------------------------ on and off
@@ -130,7 +147,7 @@ function begin(m) {
   A.clock = new Clock(); A.world = new World(); A.food = new Food(); A.fx = new Fx();
   A.food.set(m.food);
   A.roster = new Map(m.roster.map(([id, name, tn]) => [id, { name, tint: tn }]));
-  A.round = m.round; A.brush = m.brush; A.top = []; A.map = []; A.count = 0; A.events = []; A.list = [];
+  A.round = m.round; A.brush = m.brush; A.top = []; A.map = []; A.count = 0; A.events = []; A.list = []; A.hands = m.hands || [];
   A.self = { x: W / 2, y: H / 2, vx: 0, vy: 0, m: R.M0, r: R.radius(R.M0), rs: R.radius(R.M0), ox: 0, oy: 0, alive: false, known: false, shield: false, rank: 0, of: 0, backAt: 0, by: 0 };
   A.tmp = { x: 0, y: 0, vx: 0, vy: 0, m: 0, r: 0 };
   const old = A.inp;
@@ -139,7 +156,7 @@ function begin(m) {
   A.cam = A.cam || { x: W / 2, y: H / 2, vw: R.viewW(R.radius(R.M0)) };
   A.stat = newStat();
   if (!A.el) show();
-  paintCards(); flush();
+  paintCards(); paintHand(); flush();
 }
 function end() {
   note(false);
@@ -160,6 +177,8 @@ function show() {
     <div class="a-toast"></div>
     <div class="a-card a-out"></div>
     <div class="a-card a-pod"></div>
+    <div class="a-card a-call"></div>
+    <button class="a-hand" type="button">${ICONS.hand}<span>Raise hand</span></button>
     <div class="a-card a-hint"><h3>${esc(A.title)}</h3><ul>
       <li class="rule">${ICONS.sugar}Eat sugar to grow</li><li class="rule">${ICONS.blob}Swallow smaller plaque</li><li class="rule">${ICONS.brush}Dodge the toothbrush</li></ul>
       <p>Drag anywhere to steer.<br>Let go to stop.</p></div>`;
@@ -175,6 +194,7 @@ function show() {
   const on = (target, type, fn, opt) => { target.addEventListener(type, fn, opt); L.push([target, type, fn, opt]); };
   on(el, 'pointerdown', (e) => {
     e.preventDefault(); wake();
+    if (e.target.closest && e.target.closest('.a-hand')) { raise(); return; } // the hand button is not part of the stick
     if (A.joy) return;
     A.joy = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, moved: false };
     try { el.setPointerCapture(e.pointerId); } catch { /* an old browser */ }
@@ -211,7 +231,7 @@ function show() {
 function hide() {
   if (!A || !A.el) return;
   const el = A.el;
-  cancelAnimationFrame(A.raf); clearTimeout(A.toastTimer); clearTimeout(A.hintTimer); if (A.inp) clearTimeout(A.inp.timer);
+  cancelAnimationFrame(A.raf); clearTimeout(A.toastTimer); clearTimeout(A.hintTimer); clearTimeout(A.callTimer); if (A.inp) clearTimeout(A.inp.timer);
   for (const [target, type, fn, opt] of A.listeners) target.removeEventListener(type, fn, opt);
   if (A.lock) { try { A.lock.release(); } catch { /* already gone */ } }
   const meta = document.querySelector('meta[name="theme-color"]'); if (meta && A.theme) meta.content = A.theme;
@@ -255,6 +275,21 @@ function note(yes) {
   const patch = () => { const p = formLine(); if (p && p.textContent !== FORM_LINE) { formWas = p.textContent; p.textContent = FORM_LINE; } };
   if (main && !formWatch) { formWatch = new MutationObserver(patch); formWatch.observe(main, { childList: true }); }
   patch();
+}
+
+// ------------------------------------------------------------ a hand up, to ask a question out loud
+// The server keeps the line. The button shows your place in it; the presenter's call brings the hand down.
+function raise() {
+  if (!A || !A.el) return;
+  const up = !(A.hands || []).includes(A.me);
+  send(['hand', up ? 1 : 0]);
+  if (navigator.vibrate) navigator.vibrate(20);
+}
+function paintHand() {
+  if (!A || !A.el) return;
+  const btn = A.q('.a-hand'), at = (A.hands || []).indexOf(A.me);
+  btn.classList.toggle('up', at >= 0);
+  btn.lastElementChild.textContent = at < 0 ? 'Raise hand' : at === 0 ? 'Hand up: you are first' : `Hand up: ${at + 1} in line`;
 }
 
 // ------------------------------------------------------------ the thumb
@@ -385,22 +420,27 @@ function frame(now) {
   c.lineWidth = 8; c.strokeStyle = '#111'; c.strokeRect(-4, -4, W + 8, H + 8);
   const tick = A.clock.tick(now), head = A.clock.head(now);
   // The brush is drawn where it will be when the server hears you, not where it was: that is the fair picture to dodge by.
-  const bt = head + I.rtt / STEP, b = A.brush && bt < R.brushEndTick(A.brush) + 4 ? A.brush : null;
+  const bt = head + I.rtt / STEP, b = A.brush && bt < brushGone(A.brush) ? A.brush : null;
   let inLane = false;
   if (tick >= 0) {
     drawLane(c, b, bt, t);
-    drawFood(c, A.food, x0, y0, x1, y1, t, px);
+    drawFood(c, A.food, x0, y0, x1, y1, t, px, b, bt);
     const list = A.world.pose(tick, A.list), me = A.roster.get(A.me), lead = A.top && A.top[0];
     list.sort((p, q) => p.r - q.r);
     let mine = !S.alive;
     const self = () => { mine = true; drawBlob(c, cam.x, cam.y, S.rs, A.me, t, me ? me.tint : 0, px, S.shield); };
     for (const e of list) { if (!mine && e.r > S.rs) self(); const who = A.roster.get(e.id); drawBlob(c, e.x, e.y, e.r, e.id, t, who ? who.tint : 0, px, !!e.f); }
     if (!mine) self();
+    const hands = A.hands;
+    if (hands && hands.length) { // raised hands, with their place in the line
+      for (const e of list) { const n = hands.indexOf(e.id) + 1; if (n) { const who = A.roster.get(e.id); drawHand(c, e.x, e.y, e.r, e.id, t, who ? who.tint : 0, px, n); } }
+      const n = hands.indexOf(A.me) + 1; if (n && S.alive) drawHand(c, cam.x, cam.y, S.rs, A.me, t, me ? me.tint : 0, px, n);
+    }
     const ev = A.events;
     while (ev.length && ev[0][0] <= tick) {
       const [, kind, id, by, x, y] = ev.shift(), who = A.roster.get(id), col = who ? tint(who.tint).fill : '#999';
       if (kind === 1) { A.fx.burst(x, y, col, 10, 240, 13); if (by === A.me && who) toast('You swallowed ' + who.name); }
-      else { A.fx.burst(x, y, '#fff', 12, 300, 15, 0.7); A.fx.burst(x, y, col, kind === 2 ? 10 : 6, 260, 11); if (kind === 3 && id === A.me) toast('Scrubbed! Half your plaque is gone'); }
+      else { const v = b ? b[4] * 620 : 0, dx = b && b[1] === 0 ? v : 0, dy = b && b[1] === 1 ? v : 0; A.fx.burst(x, y, '#fff', 16, 320, 17, 0.8, dx, dy); A.fx.burst(x, y, col, 14, 280, 13, 0.75, dx, dy); } // swept off by the brush
     }
     A.fx.draw(c, dt);
     drawBrush(c, b, bt, t);

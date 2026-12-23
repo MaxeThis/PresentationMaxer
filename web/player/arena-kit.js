@@ -166,6 +166,42 @@ export function drawCrown(ctx, x, y, s) { // marks the biggest blob
   ctx.closePath(); ctx.fillStyle = '#FF8C28'; ctx.fill(); ctx.lineWidth = s * 0.2; ctx.lineJoin = 'round'; ctx.strokeStyle = '#1b1b1b'; ctx.stroke();
 }
 
+// A raised hand: an arm up from the blob, a white glove that waves, and the hand's place in the line.
+// The first hand up gets an orange number and a ring that beats, so the presenter can see who was first.
+export function drawHand(ctx, x, y, r, id, t, tn, px, order, least = 15) { // least: the glove's smallest size, in screen pixels
+  const c = tint(tn), s = Math.max(r * 0.5, least * px), o = Math.max(1.6 * px, s * 0.1); // s: the glove's size; o: the outline
+  const ang = -1.12 + Math.sin(t * 7 + id) * 0.24, ax = x + r * 0.5, ay = y - r * 0.6, len = s * 1.35;
+  const hx = ax + Math.cos(ang) * len, hy = ay + Math.sin(ang) * len;
+  if (order === 1) {
+    const k = (t * 1.4) % 1;
+    ctx.lineWidth = Math.max(least / 5 * px, r * 0.09); ctx.strokeStyle = `rgba(245,117,24,${0.9 * (1 - k)})`;
+    ctx.beginPath(); ctx.arc(x, y, r * (1.2 + 0.5 * k) + 6 * px * k, 0, TAU2); ctx.stroke();
+  }
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(hx, hy);
+  ctx.lineWidth = s * 0.5 + 2 * o; ctx.strokeStyle = c.edge; ctx.stroke();
+  ctx.lineWidth = s * 0.5; ctx.strokeStyle = c.fill; ctx.stroke();
+  ctx.save(); ctx.translate(hx, hy); ctx.rotate(ang + Math.PI / 2);
+  const glove = (grow, col) => { // the palm, four fingers and a thumb, drawn fat and dark first, then white on top
+    ctx.fillStyle = ctx.strokeStyle = col;
+    ctx.beginPath(); ctx.ellipse(0, -s * 0.12, s * 0.4 + grow, s * 0.42 + grow, 0, 0, TAU2); ctx.fill();
+    ctx.lineWidth = s * 0.2 + 2 * grow; ctx.beginPath();
+    for (let i = 0; i < 4; i++) { const fx = s * (-0.27 + 0.18 * i), fl = s * (0.78 + 0.1 * Math.sin(i * 1.3 + 0.5)); ctx.moveTo(fx, -s * 0.3); ctx.lineTo(fx * 1.25, -fl); }
+    ctx.moveTo(-s * 0.3, -s * 0.05); ctx.lineTo(-s * 0.62, -s * 0.32);
+    ctx.stroke();
+  };
+  glove(o, '#1b1b1b'); glove(0, '#fff');
+  ctx.restore();
+  if (order > 0) {
+    const br = Math.max(s * 0.36, 9 * px), bx = hx + s * 0.62, by = hy - s * 0.2, first = order === 1;
+    ctx.beginPath(); ctx.arc(bx, by, br, 0, TAU2); ctx.fillStyle = first ? '#F57518' : '#fff'; ctx.fill();
+    ctx.lineWidth = Math.max(1.4 * px, br * 0.16); ctx.strokeStyle = '#1b1b1b'; ctx.stroke();
+    ctx.font = `${br * 1.25}px Bungee, Impact, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = first ? '#fff' : '#111';
+    ctx.fillText(String(order), bx, by + br * 0.08);
+  }
+  ctx.lineCap = 'butt';
+}
+
 // ------------------------------------------------------------ the tooth surface
 export function drawGround(ctx, x0, y0, x1, y1, px) {
   ctx.fillStyle = '#FBF7EF'; ctx.fillRect(0, 0, W, H);
@@ -177,13 +213,15 @@ export function drawGround(ctx, x0, y0, x1, y1, px) {
 }
 
 // ------------------------------------------------------------ sugar, candy and plaque bits
-export function drawFood(ctx, F, x0, y0, x1, y1, t, px) {
+export function drawFood(ctx, F, x0, y0, x1, y1, t, px, b = null, tick = 0) { // with a brush out, crumbs it has wiped are left out without waiting for the server to say so
   const fx = F.x, fy = F.y, fk = F.k;
+  if (b && (brushLead(b, tick) <= 0 || brushLead(b, tick) - b[8] > brushSpan(b) + 400)) b = null;
   let candy = 0, bits = 0;
   ctx.beginPath(); // sugar crystals: all in one path
   for (let i = 0; i < FOOD_CAP; i++) {
     const k = fk[i]; if (!k) continue;
     const x = fx[i], y = fy[i]; if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+    if (b && wiped(b, tick, x, y)) continue;
     if (k === 2) { candy++; continue; } if (k === 3) { bits++; continue; }
     const a = i * 0.9, c = Math.cos(a) * 10, s = Math.sin(a) * 10;
     ctx.moveTo(x + c, y + s); ctx.lineTo(x - s, y + c); ctx.lineTo(x - c, y - s); ctx.lineTo(x + s, y - c); ctx.closePath();
@@ -191,13 +229,14 @@ export function drawFood(ctx, F, x0, y0, x1, y1, t, px) {
   ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(1.3 * px, 2.4); ctx.strokeStyle = '#2b2b2b'; ctx.stroke();
   if (bits) {
     ctx.beginPath();
-    for (let i = 0; i < FOOD_CAP; i++) { if (fk[i] !== 3) continue; const x = fx[i], y = fy[i]; if (x < x0 || x > x1 || y < y0 || y > y1) continue; ctx.moveTo(x + 7, y); ctx.arc(x, y, 7, 0, TAU2); }
+    for (let i = 0; i < FOOD_CAP; i++) { if (fk[i] !== 3) continue; const x = fx[i], y = fy[i]; if (x < x0 || x > x1 || y < y0 || y > y1) continue; if (b && wiped(b, tick, x, y)) continue; ctx.moveTo(x + 7, y); ctx.arc(x, y, 7, 0, TAU2); }
     ctx.fillStyle = '#E9DCB4'; ctx.fill(); ctx.lineWidth = Math.max(1.2 * px, 2); ctx.strokeStyle = '#6f6243'; ctx.stroke();
   }
   if (candy) {
     ctx.lineWidth = Math.max(1.3 * px, 2.6); ctx.strokeStyle = '#7a3d0c';
     for (let i = 0; i < FOOD_CAP; i++) {
       if (fk[i] !== 2) continue; const x = fx[i], y = fy[i]; if (x < x0 - 30 || x > x1 + 30 || y < y0 - 30 || y > y1 + 30) continue;
+      if (b && wiped(b, tick, x, y)) continue;
       const k = 1 + 0.07 * Math.sin(t * 3.2 + i);
       ctx.save(); ctx.translate(x, y); ctx.rotate(i * 1.3 + Math.sin(t * 1.5 + i) * 0.18); ctx.scale(k, k);
       ctx.beginPath(); ctx.moveTo(-13, 0); ctx.lineTo(-28, -12); ctx.lineTo(-24, 0); ctx.lineTo(-28, 12); ctx.closePath();
@@ -220,68 +259,177 @@ function brushFrame(ctx, b) {
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
-// The marked lane: it shows from the first warning until the brush has gone by.
+// The brush stands up off the tooth. A point z above the surface is drawn that much up the screen (times LIFT),
+// whichever way the brush runs, and throws its shadow down and to the right. These turn a direction on the
+// board into the brush's own frame.
+const LIFT = 0.55, UPV = { u: 0, v: 0 }, SHV = { u: 0, v: 0 };
+function boardVec(b, ox, oy, out) {
+  if (b[1] === 0) { out.u = b[4] > 0 ? ox : -ox; out.v = oy; } else { out.u = b[4] > 0 ? oy : -oy; out.v = ox; }
+  return out;
+}
+const BRISTLE = 104, PLATE = 40;  // how long the bristles are, and how thick the head is
+// The neck and handle, from the head back: [how far behind the head, half its width, how high its middle rides].
+// The first two are in head half-widths. The handle climbs away from the tooth, so its shadow parts from it.
+const HANDLE = [[-0.5, 0.3, 0], [0.3, 0.26, 2], [1.4, 0.115, 20], [2.3, 0.1, 36], [3.9, 0.15, 62], [6.3, 0.185, 98], [8.6, 0.17, 130], [10.2, 0.12, 152], [10.75, 0.055, 160]];
+export const brushTail = (b) => 10.9 * (b[3] - 8); // how far the handle trails behind the head
+export const brushGone = (b) => b[6] + Math.ceil((brushSpan(b) + b[8] + brushTail(b) + 500) / b[7]); // the step by which all of it has left the board
+// True if the brush has already wiped this spot. The screens use it so a crumb never shows behind the head.
+export function wiped(b, tick, x, y) {
+  const v = (b[1] === 0 ? y : x) - b[2]; if (v > b[3] || v < -b[3]) return false;
+  let u = b[1] === 0 ? x : y; if (b[4] < 0) u = brushSpan(b) - u;
+  return u <= brushLead(b, tick);
+}
+function star(ctx, x, y, r) { // a four-point glint
+  const q = r * 0.22;
+  ctx.moveTo(x, y - r); ctx.lineTo(x + q, y - q); ctx.lineTo(x + r, y); ctx.lineTo(x + q, y + q); ctx.lineTo(x, y + r); ctx.lineTo(x - q, y + q); ctx.lineTo(x - r, y); ctx.lineTo(x - q, y - q); ctx.closePath();
+}
+// The marked lane: it shows from the first warning until the brush has gone by. Behind the head the tooth is left
+// wiped clean: a pale streak with bristle marks and glints, which fades as the head moves on.
+const SHINE = 1300;
 export function drawLane(ctx, b, tick, t) {
   if (!b || tick < b[5]) return;
-  const L = brushSpan(b), hw = b[3], lead = brushLead(b, tick);
-  if (lead - b[8] > L) return;
-  const warn = tick < b[6];
+  const L = brushSpan(b), hw = b[3], len = b[8], lead = brushLead(b, tick);
+  if (lead - len - SHINE > L) return;
+  const warn = tick < b[6], rear = Math.max(0, lead - len * 0.4);
   ctx.save(); brushFrame(ctx, b);
   ctx.beginPath(); ctx.rect(0, -hw, L, 2 * hw); ctx.clip();
-  ctx.globalAlpha = Math.min(1, (tick - b[5]) / 6);
-  ctx.fillStyle = warn ? `rgba(255,140,40,${(0.15 + 0.07 * Math.sin(t * 9)).toFixed(3)})` : 'rgba(255,140,40,.1)';
-  ctx.fillRect(0, -hw, L, 2 * hw);
-  ctx.strokeStyle = 'rgba(245,117,24,.4)'; ctx.lineWidth = 18; ctx.lineJoin = 'miter'; ctx.beginPath(); // arrows that run the way it will come
-  const gap = 180, off = (t * 460) % gap, h = hw * 0.5;
-  for (let u = off - gap; u < L + gap; u += gap) { if (u < lead) continue; ctx.moveTo(u - 44, -h); ctx.lineTo(u, 0); ctx.lineTo(u - 44, h); }
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(245,117,24,.95)'; ctx.lineWidth = 6; ctx.setLineDash([32, 22]); ctx.lineDashOffset = -t * 140;
-  ctx.beginPath(); ctx.moveTo(0, -hw + 3); ctx.lineTo(L, -hw + 3); ctx.moveTo(0, hw - 3); ctx.lineTo(L, hw - 3); ctx.stroke();
+  if (rear < L) { // the part it has yet to reach
+    ctx.globalAlpha = Math.min(1, (tick - b[5]) / 6);
+    ctx.fillStyle = warn ? `rgba(255,140,40,${(0.15 + 0.07 * Math.sin(t * 9)).toFixed(3)})` : 'rgba(255,140,40,.1)';
+    ctx.fillRect(rear, -hw, L - rear, 2 * hw);
+    ctx.strokeStyle = 'rgba(245,117,24,.4)'; ctx.lineWidth = 18; ctx.lineJoin = 'miter'; ctx.beginPath(); // arrows that run the way it will come
+    const gap = 180, off = (t * 460) % gap, h = hw * 0.5;
+    for (let u = off - gap; u < L + gap; u += gap) { if (u < lead) continue; ctx.moveTo(u - 44, -h); ctx.lineTo(u, 0); ctx.lineTo(u - 44, h); }
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(245,117,24,.95)'; ctx.lineWidth = 6; ctx.setLineDash([32, 22]); ctx.lineDashOffset = -t * 140;
+    ctx.beginPath(); ctx.moveTo(rear, -hw + 3); ctx.lineTo(L, -hw + 3); ctx.moveTo(rear, hw - 3); ctx.lineTo(L, hw - 3); ctx.stroke();
+    ctx.setLineDash([]); ctx.globalAlpha = 1;
+  }
+  if (rear > 0) { // the part it has wiped
+    const a1 = Math.min(L, rear), a0 = rear - SHINE, from = Math.max(0, a0);
+    if (a1 > from) {
+      const g = ctx.createLinearGradient(a0, 0, rear, 0); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.6, 'rgba(236,247,252,.75)'); g.addColorStop(1, 'rgba(214,238,248,.95)'); // wet and clean, with a little blue in it
+      ctx.fillStyle = g; ctx.fillRect(from, -hw, a1 - from, 2 * hw);
+      ctx.beginPath(); // the marks the bristles leave
+      for (let i = 0; i < 9; i++) { const y = (frac(i * 0.618 + 0.21) - 0.5) * 1.84 * hw, x1 = a1 - 40 * frac(i * 0.37), x0 = Math.max(from, x1 - 260 - 420 * frac(i * 0.53)); ctx.moveTo(x0, y); ctx.lineTo(x1, y); }
+      ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.stroke(); ctx.lineCap = 'butt';
+      ctx.beginPath(); // glints, fixed to the tooth, that twinkle
+      for (let i = 0; i < 16; i++) {
+        const x = frac(i * 0.618 + b[0] * 0.37) * L, y = (frac(i * 0.371 + b[0] * 0.11) - 0.5) * 1.6 * hw; if (x > a1 - 60 || x < from) continue;
+        const k = ((x - a0) / SHINE) * (0.55 + 0.45 * Math.sin(t * 6 + i * 2.3)); if (k > 0.08) star(ctx, x, y, 34 * k);
+      }
+      ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineJoin = 'round'; ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(245,117,24,.75)'; ctx.stroke();
+    }
+  }
   ctx.restore();
 }
-// The brush head, seen from above, with its handle trailing off the board and foam around it.
+// The whole toothbrush, drawn standing up off the tooth: its shadow, the bristles pressed on the surface, foam,
+// the thick head above them, and the handle climbing away behind.
 export function drawBrush(ctx, b, tick, t) {
   if (!b) return;
   const lead = brushLead(b, tick); if (lead <= 0) return;
-  const L = brushSpan(b), len = b[8], hw = b[3];
-  if (lead - len > L + 60) return;
+  const L = brushSpan(b), len = b[8], hw = b[3], w = hw - 8;
+  if (lead - len - brushTail(b) > L + 500) return;
+  const up = boardVec(b, 0, -LIFT, UPV), sh = boardVec(b, 0.36, 0.5, SHV);
   ctx.save(); brushFrame(ctx, b);
   ctx.translate(0, Math.sin(t * 44) * 6); // it scrubs from side to side as it goes
-  const u1 = lead, u0 = lead - len, w = hw - 8;
-  ctx.lineJoin = 'round'; ctx.lineWidth = 6; ctx.strokeStyle = '#1b1b1b';
-  ctx.beginPath(); ctx.moveTo(u0 + 60, -w * 0.3); ctx.lineTo(u0 - 230, -w * 0.13); ctx.lineTo(u0 - 3400, -w * 0.17); ctx.lineTo(u0 - 3400, w * 0.17); ctx.lineTo(u0 - 230, w * 0.13); ctx.lineTo(u0 + 60, w * 0.3); ctx.closePath();
-  ctx.fillStyle = '#FF8C28'; ctx.fill(); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(u0 - 420, -w * 0.055); ctx.lineTo(u0 - 1500, -w * 0.07); ctx.lineTo(u0 - 1500, w * 0.07); ctx.lineTo(u0 - 420, w * 0.055); ctx.closePath(); ctx.fillStyle = '#F57518'; ctx.fill();
-  roundRect(ctx, u0, -w, len, 2 * w, Math.min(90, w * 0.7)); ctx.fillStyle = '#fff'; ctx.fill(); ctx.stroke();
-  // tufts of bristles, the outer ones in orange
-  const gap = 44, cols = Math.max(1, Math.floor((len - 70) / gap)), rows = Math.max(1, Math.floor((2 * w - 70) / gap));
-  const cu = (u0 + u1) / 2 - (cols * gap) / 2, cv = -(rows * gap) / 2;
-  for (let pass = 0; pass < 2; pass++) {
+  const u1 = lead, u0 = lead - len, R = Math.min(120, w * 0.8), zTop = BRISTLE + PLATE, zMid = BRISTLE + PLATE / 2;
+  const handle = (ou, ov, k, grow) => { // the outline of the handle, shifted, with every height times k
     ctx.beginPath();
-    for (let i = 0; i <= cols; i++) for (let j = 0; j <= rows; j++) {
-      const outer = j === 0 || j === rows || i === cols; if ((pass === 1) !== outer) continue;
-      if ((i === 0 || i === cols) && (j === 0 || j === rows)) continue; // round the corners off
-      const x = cu + i * gap + Math.sin(t * 38 + i * 2.1 + j) * 2.5, y = cv + j * gap + Math.cos(t * 41 + j * 1.7 + i) * 2.5;
-      ctx.moveTo(x + 16, y); ctx.arc(x, y, 16, 0, TAU2);
+    for (let i = HANDLE.length - 1; i >= 0; i--) { const h = HANDLE[i], z = (zMid + h[2]) * k + grow; ctx.lineTo(u0 - h[0] * w + z * ou, -h[1] * w + z * ov); }
+    for (let i = 0; i < HANDLE.length; i++) { const h = HANDLE[i], z = (zMid + h[2]) * k + grow; ctx.lineTo(u0 - h[0] * w + z * ou, h[1] * w + z * ov); }
+    ctx.closePath();
+  };
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  // shadows on the tooth
+  ctx.fillStyle = 'rgba(70,45,10,.2)';
+  handle(sh.u, sh.v, 1, 0); ctx.fill();
+  roundRect(ctx, u0 + zMid * sh.u, -w + zMid * sh.v, len, 2 * w, R); ctx.fill();
+  ctx.fillStyle = 'rgba(70,45,10,.22)'; roundRect(ctx, u0 + 8, -w + 10, len - 4, 2 * w - 8, R); ctx.fill(); // where the bristles press
+  // tufts of bristles: the tips on the tooth trail a little behind, the roots are up in the head
+  const gap = 46, cols = Math.max(1, Math.floor((len - 60) / gap)), rows = Math.max(1, Math.floor((2 * w - 60) / gap));
+  const cu = (u0 + u1) / 2 - (cols * gap) / 2, cv = -(rows * gap) / 2, bu = BRISTLE * up.u, bv = BRISTLE * up.v;
+  const byRow = b[1] === 0, groups = byRow ? rows : cols, inGroup = byRow ? cols : rows, back = !byRow && b[4] < 0;
+  for (let g0 = 0; g0 <= groups; g0++) { // the far rows first, so the near ones stand in front of them
+    const g = back ? groups - g0 : g0;
+    for (let pass = 0; pass < 3; pass++) {
+      ctx.beginPath();
+      for (let k = 0; k <= inGroup; k++) {
+        const i = byRow ? k : g, j = byRow ? g : k, x = cu + i * gap, y = cv + j * gap;
+        const qx = Math.max(u0 + R, Math.min(u1 - R, x)), qy = Math.max(-w + R, Math.min(w - R, y));
+        if ((x - qx) * (x - qx) + (y - qy) * (y - qy) > (R - 24) * (R - 24)) continue; // only inside the rounded head
+        const outer = j === 0 || j === rows || i === cols || i === 0;
+        if (pass && (pass === 2) !== outer) continue;
+        const tx = x - 20 + (i - cols / 2) * 3 + Math.sin(t * 38 + i * 2.1 + j) * 4, ty = y + (j - rows / 2) * 5 + Math.cos(t * 41 + j * 1.7 + i) * 4;
+        ctx.moveTo(tx, ty); ctx.lineTo(x + bu, y + bv);
+      }
+      if (pass === 0) { ctx.lineWidth = 38; ctx.strokeStyle = '#3a3a3a'; } else { ctx.lineWidth = 31; ctx.strokeStyle = pass === 2 ? '#FFB877' : '#F4F4F4'; }
+      ctx.stroke();
     }
-    ctx.fillStyle = pass ? '#FFB877' : '#F1F1F1'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = pass ? '#B95610' : '#8f8f8f'; ctx.stroke();
   }
-  // foam
+  // foam worked up round the bristles
   ctx.beginPath();
-  for (let i = 0; i < 18; i++) {
-    const ph = frac(t * 1.1 + i * 0.377), x = u1 + 26 - ph * (len + 200), y = (frac(i * 0.618 + 0.13) - 0.5) * 2.1 * w, q = (9 + 17 * frac(i * 0.271)) * (1 - ph * 0.7);
+  for (let i = 0; i < 26; i++) {
+    const ph = frac(t * 1.1 + i * 0.377), x = u1 + 70 - ph * (len + 330), y = (frac(i * 0.618 + 0.13) - 0.5) * 2.2 * w, q = (11 + 20 * frac(i * 0.271)) * (1 - ph * 0.7);
     ctx.moveTo(x + q, y); ctx.arc(x, y, q, 0, TAU2);
   }
-  ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(40,40,40,.35)'; ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,.94)'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(40,40,40,.35)'; ctx.stroke();
+  // the head: its side first, built up in thin slices, then its back
+  ctx.lineWidth = 6; ctx.strokeStyle = '#1b1b1b'; ctx.fillStyle = '#C4C8CC';
+  for (let k = 0; k <= 7; k++) { const z = BRISTLE + (PLATE * k) / 7; roundRect(ctx, u0 + z * up.u, -w + z * up.v, len, 2 * w, R); ctx.fill(); ctx.stroke(); }
+  const tu = zTop * up.u, tv = zTop * up.v;
+  let grad = ctx.createLinearGradient(u0 + tu - sh.u * 200, tv - sh.v * 200, u0 + tu + len * 0.5 + sh.u * 260, tv + sh.v * 260);
+  grad.addColorStop(0, '#FFFFFF'); grad.addColorStop(1, '#DDE1E4');
+  roundRect(ctx, u0 + tu, -w + tv, len, 2 * w, R); ctx.fillStyle = grad; ctx.fill(); ctx.stroke();
+  const inset = Math.min(46, w * 0.3); // a rubber pad set into the back of the head
+  roundRect(ctx, u0 + tu + inset * 1.5, -w + tv + inset, len - inset * 2.6, 2 * w - 2 * inset, Math.max(10, R - inset));
+  ctx.fillStyle = '#FF8C28'; ctx.fill(); ctx.lineWidth = 4; ctx.stroke();
+  ctx.beginPath();
+  for (let x = u0 + inset * 1.5 + 44; x < u1 - inset * 1.1 - 40; x += 44) for (let y = -w + inset + 40; y < w - inset - 30; y += 40) { ctx.moveTo(x + tu + 8, y + tv); ctx.arc(x + tu, y + tv, 8, 0, TAU2); }
+  ctx.fillStyle = '#F57518'; ctx.fill();
+  const flat = Math.abs(up.v) > Math.abs(up.u); // the light on it, along the edge that faces up the screen
+  ctx.beginPath(); ctx.ellipse(u0 + tu + len * 0.5 + (flat ? 0 : Math.sign(up.u) * len * 0.36), tv + (flat ? Math.sign(up.v) * w * 0.8 : 0), flat ? len * 0.3 : len * 0.035, flat ? w * 0.06 : w * 0.5, 0, 0, TAU2);
+  ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.fill();
+  // the neck and handle, the same way
+  ctx.lineWidth = 6; ctx.strokeStyle = '#1b1b1b'; ctx.fillStyle = '#C9600F';
+  for (let k = 0; k <= 5; k++) { handle(up.u, up.v, 1, -18 + (36 * k) / 5); ctx.fill(); ctx.stroke(); }
+  handle(up.u, up.v, 1, 18);
+  grad = ctx.createLinearGradient(0, -w * 0.2, 0, w * 0.2); grad.addColorStop(0, sh.v > 0 ? '#FFA24D' : '#F27A1A'); grad.addColorStop(1, sh.v > 0 ? '#F27A1A' : '#FFA24D');
+  ctx.fillStyle = grad; ctx.fill(); ctx.stroke();
+  const at = (s, side, out) => { // a point on top of the handle, s head half-widths back and `side` of the way to its edge
+    let i = 1; while (i < HANDLE.length - 1 && HANDLE[i][0] < s) i++;
+    const a = HANDLE[i - 1], c = HANDLE[i], f = Math.max(0, Math.min(1, (s - a[0]) / (c[0] - a[0]))), z = zMid + 18 + a[2] + (c[2] - a[2]) * f;
+    out.u = u0 - s * w + z * up.u; out.v = side * (a[1] + (c[1] - a[1]) * f) * w + z * up.v; return out;
+  };
+  const P = SHV; // the shadow direction is not needed again
+  ctx.beginPath(); // the grip
+  for (let s = 4.3; s <= 8.21; s += 0.3) { at(s, -0.62, P); ctx.lineTo(P.u, P.v); }
+  for (let s = 8.2; s >= 4.29; s -= 0.3) { at(s, 0.62, P); ctx.lineTo(P.u, P.v); }
+  ctx.closePath(); ctx.fillStyle = '#FFE1C2'; ctx.fill(); ctx.lineWidth = 3.5; ctx.stroke();
+  ctx.beginPath();
+  for (let s = 4.7; s < 8; s += 0.42) { at(s, -0.4, P); ctx.moveTo(P.u, P.v); at(s, 0.4, P); ctx.lineTo(P.u, P.v); }
+  ctx.lineWidth = 7; ctx.strokeStyle = '#F57518'; ctx.stroke();
+  ctx.beginPath(); at(0.5, 0, P); ctx.moveTo(P.u, P.v); for (let s = 0.9; s <= 3.8; s += 0.4) { at(s, 0, P); ctx.lineTo(P.u, P.v); } // the light along the neck
+  ctx.lineWidth = Math.max(5, w * 0.045); ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.stroke();
+  // drops thrown ahead of it: each one flies up and comes down, with its shadow under it
+  for (let pass = 0; pass < 2; pass++) {
+    ctx.beginPath();
+    for (let i = 0; i < 12; i++) {
+      const ph = frac(t * 1.7 + i * 0.377), x = u1 + 10 + ph * (110 + 120 * frac(i * 0.77)), y = (frac(i * 0.618 + 0.4) - 0.5) * 2.2 * w + (frac(i * 0.29) - 0.5) * 120 * ph;
+      const z = pass ? Math.sin(ph * Math.PI) * (60 + 90 * frac(i * 0.43)) : 0, q = (pass ? 9 : 7) * (1 - ph * 0.5);
+      ctx.moveTo(x + z * up.u + q, y + z * up.v); ctx.arc(x + z * up.u, y + z * up.v, q, 0, TAU2);
+    }
+    if (pass) { ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(40,40,40,.5)'; ctx.stroke(); } else { ctx.fillStyle = 'rgba(70,45,10,.16)'; ctx.fill(); }
+  }
   ctx.restore();
 }
 
 // ------------------------------------------------------------ little bursts when something happens
 export class Fx {
   constructor() { this.p = []; }
-  burst(x, y, color, n, speed, size, life = 0.6) {
+  burst(x, y, color, n, speed, size, life = 0.6, dx = 0, dy = 0) { // (dx, dy) throws the lot one way
     if (this.p.length > 400) return;
-    for (let i = 0; i < n; i++) { const a = Math.random() * TAU2, v = speed * (0.4 + Math.random() * 0.8); this.p.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: size * (0.5 + Math.random() * 0.8), t: 0, life: life * (0.7 + Math.random() * 0.6), color }); }
+    for (let i = 0; i < n; i++) { const a = Math.random() * TAU2, v = speed * (0.4 + Math.random() * 0.8), d = 0.5 + Math.random() * 0.7; this.p.push({ x, y, vx: Math.cos(a) * v + dx * d, vy: Math.sin(a) * v + dy * d, r: size * (0.5 + Math.random() * 0.8), t: 0, life: life * (0.7 + Math.random() * 0.6), color }); }
   }
   draw(ctx, dt) {
     const p = this.p; let n = 0;

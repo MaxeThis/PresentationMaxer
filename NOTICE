@@ -1,3 +1,10 @@
-The map data in web/host/city-data.json is © OpenStreetMap contributors and is
-made available under the Open Database License (ODbL) 1.0, not the MIT licence
-in LICENSE. https://www.openstreetmap.org/copyright
+The files in web/assets/xray are made from BodyParts3D, (c) The Database Center
+for Life Science, licensed under CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/), not the MIT licence in LICENSE.
+Changes: cut, placed, turned into a density volume, and given made-up findings.
+No patient was X-rayed.
+
+The pictures in web/assets/dive were rendered from a tooth that began as
+BodyParts3D's upper first molar, (c) The Database Center for Life Science,
+CC BY 4.0, with its grooves carved deeper. The inside of the tooth is drawn,
+not scanned.

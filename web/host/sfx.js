@@ -26,8 +26,8 @@ export function wake() {
 // Called from every key press and click, because only then does a browser let sound start.
 export function unlock() {
   const now = performance.now();
-  // Still asleep although an earlier press already tried to wake it: it is stuck. Throw it away and build a new one.
-  if (ctx && ctx.state !== 'running' && tried && now - tried > 700) { const old = ctx; ctx = null; try { old.onstatechange = null; old.close(); } catch { /* gone already */ } tried = 0; }
+  // Still asleep long after an earlier press tried to wake it (a busy computer can take a second or two): it is stuck. Throw it away and build a new one.
+  if (ctx && ctx.state !== 'running' && tried && now - tried > 3000) { const old = ctx; ctx = null; try { old.onstatechange = null; old.close(); } catch { /* gone already */ } tried = 0; }
   if (!ctx) build();
   if (ctx.state !== 'running') {
     if (!tried) tried = now;
@@ -215,6 +215,27 @@ export const sfx = {
   },
   // The slide itself landing on the little ones: soft and flat.
   flop() { tone(130, { d: 0.35, vol: 0.4, slide: 0.5, rev: 0.4 }); noise({ d: 0.28, vol: 0.28, type: 'lowpass', freq: 700, q: 0.5, rev: 0.4 }); noise({ d: 0.05, vol: 0.12, freq: 2600, q: 0.8 }); },
+  // ---- the slides you can play with, and the flight
+  tap() { tone(1500, { type: 'triangle', d: 0.035, vol: 0.13 }); noise({ a: 0.001, d: 0.02, vol: 0.12, type: 'highpass', freq: 3500, q: 0.5 }); },
+  notch() { noise({ a: 0.001, d: 0.012, vol: 0.13, freq: 2600, q: 1.4 }); },                     // one mark passed by a slider
+  turn() { noise({ a: 0.09, d: 0.32, vol: 0.13, freq: 500, sweep: 4, q: 0.6, rev: 0.15 }); tone(92, { a: 0.02, d: 0.28, vol: 0.16, slide: 0.7 }); }, // a slide goes by
+  open() { tone(49, { a: 0.5, d: 2.6, vol: 0.4, rev: 0.5 }); [196, 294, 392, 587].forEach((f, i) => tone(f, { type: 'triangle', at: 0.05 + i * 0.11, a: 0.05, d: 1.8, vol: 0.1, rev: 0.6 })); noise({ a: 0.7, d: 1.2, vol: 0.13, freq: 300, sweep: 9, q: 0.5, rev: 0.4 }); }, // off the title
+  glint(k = 0) { const f = 880 * Math.pow(2, k); for (const [m, v] of [[1, 0.1], [2.76, 0.05], [5.4, 0.025]]) tone(f * m, { d: 0.7, vol: v, rev: 0.5 }); },   // light caught in glass
+  beep(f = 2050, d = 0.09, at = 0) { tone(f, { at, a: 0.004, d, vol: 0.16 }); tone(f * 2, { at, a: 0.004, d, vol: 0.03 }); },
+  expose() { for (let i = 0; i < 9; i++) tone(1180, { type: 'square', at: i * 0.03, a: 0.008, d: 0.03, vol: 0.05 }); noise({ at: 0.27, a: 0.001, d: 0.05, vol: 0.2, freq: 900, q: 1, rev: 0.2 }); tone(120, { at: 0.27, d: 0.08, vol: 0.2 }); }, // an X-ray is taken: the long beep, then the clunk of the relay
+  click(k = 1) { noise({ a: 0.001, d: 0.025, vol: 0.4 * k, freq: 2300, q: 0.9, rev: 0.12 }); tone(310, { type: 'triangle', at: 0.004, d: 0.04, vol: 0.3 * k, slide: 0.6 }); noise({ at: 0.055, a: 0.001, d: 0.02, vol: 0.2 * k, freq: 3300, q: 0.9 }); }, // a switch on a wall
+  step(k = 0.6) { tone(88 + 14 * Math.random(), { d: 0.09, vol: 0.32 * k, slide: 0.6 }); noise({ a: 0.003, d: 0.06, vol: 0.2 * k, type: 'lowpass', freq: 620 + 260 * Math.random(), q: 0.4 }); }, // a foot on a wooden floor
+  land() { noise({ a: 0.05, d: 0.3, vol: 0.22, freq: 900, sweep: 0.25, q: 0.6 }); },              // out of the wind, into a quiet room
+  drop(k = 0) { tone(120 - 40 * k, { a: 0.004, d: 1.1, vol: 0.5, slide: 0.32, rev: 0.4 }); noise({ a: 0.25, d: 0.7, vol: 0.2, freq: 300 + 900 * k, sweep: 0.3, q: 0.6, rev: 0.4 }); }, // one world shrinks into the next
+  // Sounds that run on, silent until they are set: a hum (a lamp, a motor) and, for the flight, the wind.
+  hum(type = 'sawtooth', cut = 900) {
+    if (!ctx) return null; const o = ctx.createOscillator(), p = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain(), mine = ctx; o.type = p.type = type; o.frequency.value = p.frequency.value = 80; p.detune.value = 9; f.type = 'lowpass'; f.frequency.value = cut; g.gain.value = 0; o.connect(f); p.connect(f); f.connect(g); g.connect(master); send(g, 0.2); o.start(); p.start();
+    return { alive() { return mine === ctx; }, set(vol, hz, c) { const n = ctx.currentTime + late; g.gain.setTargetAtTime(Math.max(0, vol), n, 0.05); if (hz) for (const q of [o, p]) q.frequency.setTargetAtTime(hz, n, 0.05); if (c) f.frequency.setTargetAtTime(c, n, 0.08); }, stop() { const n = ctx.currentTime; g.gain.setTargetAtTime(0, n, 0.06); o.stop(n + 0.5); p.stop(n + 0.5); } };
+  },
+  gale() {
+    if (!ctx) return null; const s = ctx.createBufferSource(), lo = ctx.createBiquadFilter(), hi = ctx.createBiquadFilter(), g = ctx.createGain(), h = ctx.createGain(), mine = ctx; s.buffer = hiss; s.loop = true; lo.type = 'lowpass'; lo.frequency.value = 200; hi.type = 'bandpass'; hi.Q.value = 1.6; hi.frequency.value = 700; g.gain.value = h.gain.value = 0; s.connect(lo); lo.connect(g); s.connect(hi); hi.connect(h); g.connect(master); h.connect(master); s.start();
+    return { alive() { return mine === ctx; }, set(k) { const n = ctx.currentTime + late; g.gain.setTargetAtTime(0.32 * Math.pow(k, 0.7), n, 0.12); h.gain.setTargetAtTime(0.11 * k * k, n, 0.12); lo.frequency.setTargetAtTime(160 + 900 * k, n, 0.12); hi.frequency.setTargetAtTime(480 + 1500 * k + 160 * Math.sin(n * 1.7), n, 0.2); }, stop() { s.stop(ctx.currentTime + 0.5); } };
+  },
   // Air moving past something that is tipping. It runs all the time, silent, and the caller sets how loud and
   // how high it is from the real motion every frame, so it can never drift from the picture.
   wind() {

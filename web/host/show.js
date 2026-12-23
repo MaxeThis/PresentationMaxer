@@ -1,4 +1,5 @@
 // The 3D studio: set, characters, crowd, lights, cameras, steam.
+import { splitTitle } from '/title.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -130,6 +131,7 @@ export class Smoke {
     this.s0 = new Float32Array(max); this.s1 = new Float32Array(max); this.a0 = new Float32Array(max);
     this.drag = new Float32Array(max); this.grav = new Float32Array(max);
     this.rot = new Float32Array(max); this.spin = new Float32Array(max); this.seed = new Float32Array(max); this.now = new Float32Array(max);
+    this.fade = new Float32Array(max).fill(1); this.kill = new Float32Array(max); // a puff told to clear early thins out at `kill` a second (see hasten)
     this.order = new Uint16Array(max); this.depth = new Float32Array(max);
     // what the graphics card is given each frame: only the live puffs, the far ones first
     this.gPos = new Float32Array(max * 3); this.gCol = new Float32Array(max * 3); this.gA = new Float32Array(max * 4); this.gSeed = new Float32Array(max);
@@ -174,6 +176,12 @@ export class Smoke {
     this.pos.set(p, i * 3); this.vel.set(v, i * 3); this.col.set(color, i * 3);
     this.life[i] = life; this.span[i] = life; this.s0[i] = s0; this.s1[i] = s1; this.a0[i] = a; this.drag[i] = drag; this.grav[i] = grav;
     this.rot[i] = Math.random() * 6.283; this.spin[i] = (Math.random() * 2 - 1) * spin; this.seed[i] = Math.random(); this.now[i] = s0;
+    this.fade[i] = 1; this.kill[i] = 0;
+  }
+  // Clear the air: every puff with more than `sec` seconds left thins away over about `sec` instead. Nothing else about it changes.
+  hasten(sec) {
+    const k = 3 / Math.max(0.02, sec);
+    for (let i = 0; i < this.max; i++) if (this.life[i] > sec && this.kill[i] < k) this.kill[i] = k;
   }
   update(dt, camera) {
     this.time += dt;
@@ -182,6 +190,7 @@ export class Smoke {
     for (let i = 0; i < this.max; i++) {
       if (this.life[i] <= 0) continue;
       this.life[i] -= dt;
+      if (this.kill[i] > 0) { this.fade[i] *= Math.exp(-this.kill[i] * dt); if (this.fade[i] < 0.03) { this.life[i] = 0; continue; } }
       const k = Math.exp(-this.drag[i] * dt), j = i * 3, s = this.now[i];
       if (tb) { // a slow swirl in the air, on the scale of the puff itself, bends its path
         const q = 0.9 / Math.max(0.02, s), x = pos[j] * q, y = pos[j + 1] * q, z = pos[j + 2] * q, f = tb * s * dt;
@@ -202,7 +211,7 @@ export class Smoke {
       const i = this.order[m], j = i * 3, o = m * 3, q = m * 4, t = 1 - Math.max(0, this.life[i]) / this.span[i];
       this.gPos[o] = pos[j]; this.gPos[o + 1] = pos[j + 1]; this.gPos[o + 2] = pos[j + 2];
       this.gCol[o] = this.col[j]; this.gCol[o + 1] = this.col[j + 1]; this.gCol[o + 2] = this.col[j + 2];
-      this.gA[q] = this.now[i]; this.gA[q + 1] = this.a0[i] * Math.min(1, t * 10) * (1 - t); this.gA[q + 2] = this.rot[i]; this.gA[q + 3] = t;
+      this.gA[q] = this.now[i]; this.gA[q + 1] = this.a0[i] * Math.min(1, t * 10) * (1 - t) * this.fade[i]; this.gA[q + 2] = this.rot[i]; this.gA[q + 3] = t;
       this.gSeed[m] = this.seed[i];
     }
     for (const a of this.attrs) a.needsUpdate = true;
@@ -401,6 +410,8 @@ export class Show {
     this.actors = { cyborg: place(cy, 'Slot_Cyborg'), teacherA: place(ta, 'Slot_TeacherA', { offset: 0 }), teacherB: place(tb, 'Slot_TeacherB', { offset: 0.22, speed: 0.94 }) };
     this.actors.cyborg.root.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m.name === 'Glow_Cyan' && !this.cyGlows.includes(m)) { m.userData.base = 1.5; this.cyGlows.push(m); } });
 
+    this.setTitle(this.title);
+
     // ---- crowd
     this.crowd = new Crowd(crowd.scene, this.set.getObjectByName('Seats').children, scene);
 
@@ -577,6 +588,23 @@ export class Show {
     for (let i = 0; i < 6; i++) this.steam.emit([at[0] + rnd(-0.1, 0.1), at[1], at[2]], [rnd(-0.2, 0.2), rnd(0.6, 1.2), rnd(-0.1, 0.2)], { life: rnd(1.5, 2.5), s0: 0.15, s1: 0.9, a: 0.3, color: [0.25, 0.26, 0.3], drag: 0.8, grav: 0.3 });
   }
 
+  // The show's name, on the big screen and on the sign over the stage. The set was built with the first name cut out in
+  // letters; for any other name those letters go and the name is painted on the board.
+  setTitle(title) {
+    this.title = title; if (this.big) this.big.dirty = true; if (!this.set) return; const own = title === 'Are You Smarter Than an AI?';
+    this.set.traverse((o) => { if (/^Sign_(AI|Line)/.test(o.name)) o.visible = own; });
+    if (own) { if (this.sign) this.sign.visible = false; return; }
+    if (!this.sign) {
+      const cv = Object.assign(document.createElement('canvas'), { width: 2048, height: 432 }), tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+      const mat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: tex, transparent: true, map: tex }); mat.userData.base = 1.15; this.glows.push(mat);
+      this.sign = new THREE.Mesh(new THREE.PlaneGeometry(7.8, 1.645), mat); this.sign.position.set(0, 7.02, -5.33); this.sign.userData = { cv, tex }; this.scene.add(this.sign);
+    }
+    const { cv, tex } = this.sign.userData, c = cv.getContext('2d'), T = splitTitle(title), than = T.than ? T.than.toUpperCase() + ' ' : '', who = T.who.toUpperCase(), f = (n) => { c.font = `400 ${n}px Bungee, Impact, sans-serif`; };
+    c.clearRect(0, 0, 2048, 432); c.textBaseline = 'middle'; c.fillStyle = '#fff'; c.textAlign = 'center'; f(150); c.fillText(T.top.toUpperCase(), 1024, 112); const a = c.measureText(than).width; f(210); const b = c.measureText(who).width, x = 1024 - (a + b) / 2;
+    c.textAlign = 'left'; f(150); c.fillText(than, x, 312); f(210); c.fillStyle = '#2ee6ff'; c.fillText(who, x + a, 300); tex.needsUpdate = true; this.sign.visible = true;
+    if (document.fonts && !document.fonts.check('150px Bungee')) document.fonts.load('150px Bungee').then(() => this.setTitle(this.title)).catch(() => {});
+  }
+
   // ---- painted screens
   paintPodiums(score, teams) {
     for (const key of ['ai', 'humans']) {
@@ -596,6 +624,7 @@ export class Show {
     }
   }
   setBig(mode, data = {}) { this.big.mode = mode; this.big.data = data; this.big.dirty = true; this.big.t0 = this.time; }
+  title = 'Are You Smarter Than an AI?'; boot = null; // both come from the questions file
   paintBig() {
     const B = this.big; const now = this.time;
     const animated = B.mode === 'boot' || B.mode === 'timer' || B.mode === 'logo';
@@ -607,12 +636,13 @@ export class Show {
     const logo = (y, s, glow = 1) => {
       c.font = `400 ${96 * s}px Bungee, Impact, sans-serif`;
       c.shadowColor = 'rgba(255,255,255,0.5)'; c.shadowBlur = 24 * glow; c.fillStyle = '#fff';
-      c.fillText('ARE YOU SMARTER', W / 2, y - 62 * s);
-      const w1 = c.measureText('THAN AN ').width; c.font = `400 ${150 * s}px Bungee, Impact, sans-serif`; const w2 = c.measureText('AI?').width;
+      const T = splitTitle(this.title), than = T.than ? T.than.toUpperCase() + ' ' : '', who = T.who.toUpperCase();
+      c.fillText(T.top.toUpperCase(), W / 2, y - 62 * s);
+      const w1 = c.measureText(than).width; c.font = `400 ${150 * s}px Bungee, Impact, sans-serif`; const w2 = c.measureText(who).width;
       const x0 = W / 2 - (w1 + w2) / 2;
-      c.font = `400 ${96 * s}px Bungee, Impact, sans-serif`; c.textAlign = 'left'; c.fillText('THAN AN ', x0, y + 62 * s);
+      c.font = `400 ${96 * s}px Bungee, Impact, sans-serif`; c.textAlign = 'left'; c.fillText(than, x0, y + 62 * s);
       c.font = `400 ${150 * s}px Bungee, Impact, sans-serif`; c.fillStyle = '#2ee6ff'; c.shadowColor = '#2ee6ff'; c.shadowBlur = 40 * glow;
-      c.fillText('AI?', x0 + w1, y + 52 * s);
+      c.fillText(who, x0 + w1, y + 52 * s);
       c.textAlign = 'center'; c.shadowBlur = 0;
     };
     const grid = (alpha) => {
@@ -621,7 +651,7 @@ export class Show {
       for (let y = 0; y < H; y += 64) { c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); }
     };
     if (B.mode === 'boot') {
-      const lines = ['> BATTERY ............ 0%', '> EXTERNAL POWER ..... FOUND', '> WAKING M.O.L.A.R. OS 9.4', '> LOADING TOOTH FACTS ...... OK', '> LOADING BAD PUNS ......... OK', '> HUMANS DETECTED: ' + (d.count ?? 'MANY'), '> CHALLENGE ACCEPTED_'];
+      const lines = this.boot ? this.boot.map((l) => '> ' + l.replace('{count}', d.count ?? 'MANY')) : ['> BATTERY ............ 0%', '> EXTERNAL POWER ..... FOUND', '> WAKING M.O.L.A.R. OS 9.4', '> LOADING TOOTH FACTS ...... OK', '> LOADING BAD PUNS ......... OK', '> HUMANS DETECTED: ' + (d.count ?? 'MANY'), '> CHALLENGE ACCEPTED_'];
       c.font = '600 40px Menlo, monospace'; c.textAlign = 'left'; c.fillStyle = '#2ee6ff'; c.shadowColor = '#2ee6ff'; c.shadowBlur = 12;
       const shown = t * 70;
       let used = 0;

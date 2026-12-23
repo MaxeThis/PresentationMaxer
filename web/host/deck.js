@@ -4,18 +4,24 @@
 //   ::popup Title | Body | 10     a Mac-style alert, top right, on the next click (the number sets the battery level drawn);
 //                                 the click after it, or a click on its X, fades it away
 //   ::show                        the click after this slide's last step starts the game show
-//   ::dominoes [baltimore]        this slide is a row of dominoes (with a place named, the row stands there); each list line after it, `Title | note`, is one domino,
+//   ::dominoes [place]            this slide is a row of dominoes (with a place named, the row stands there); each list line after it, `Title | note`, is one domino,
 //                                 smallest first. Each click fells one; the last falls on the camera and the next slide follows
+//   ::lab refraction | curing | xray | slob | pan | dive     an example you can play with fills the slide under its title (see labs.js);
+//                                 `::lab pan full` gives it the whole screen, edge to edge, with the title laid over it
+//   ::title Dentistry                this slide opens the deck: its heading large on a dark picture, with this line under it
+//   ::by Name                        and a name below that
+//   ::end                         the last slide: its heading alone, thick and white, on a black screen
 //   ::arena                       while this slide is up, the room plays Biofilm Brawl on their phones and the board shows here
 //                                 (after a ::pause, it waits for that click)
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\*(.+?)\*/g, '<i>$1</i>').replace(/`(.+?)`/g, '<code>$1</code>');
+const DIVE_STOPS = 7; // how many places "Into the tooth" rests at (STOPS in dive.js)
 const LIST = /^(\s*)([-*]|\d+\.)\s+(.*)$/;
 
 function parseSlide(src) {
   const lines = src.replace(/\r/g, '').split('\n');
   const blocks = [], popups = [];
-  let step = 0, show = false, i = 0, m, dominoes = null, title = '', arena = null, setting = '';
+  let step = 0, show = false, i = 0, m, dominoes = null, title = '', arena = null, setting = '', lab = '', full = false, cover = null, end = false;
   const push = (html) => blocks.push({ html, step });
   while (i < lines.length) {
     const ln = lines[i];
@@ -24,8 +30,12 @@ function parseSlide(src) {
       if (m[1] === 'pause') step++;
       else if (m[1] === 'popup') { step++; const [title = '', body = '', pct = ''] = m[2].split('|').map((s) => s.trim()); popups.push({ step, title, body, pct }); }
       else if (m[1] === 'show') show = true;
-      else if (m[1] === 'dominoes') { dominoes = []; setting = m[2].trim().toLowerCase(); } // (`::dominoes baltimore` stands the row in that place)
+      else if (m[1] === 'dominoes') { dominoes = []; setting = m[2].trim().toLowerCase(); } // (a place named after it stands the row there)
       else if (m[1] === 'arena') arena = step; // the Questions game starts at this step
+      else if (m[1] === 'lab') { const [n = '', way] = m[2].trim().toLowerCase().split(/\s+/); lab = n; full = way === 'full'; }
+      else if (m[1] === 'end') end = true;
+      else if (m[1] === 'title') cover = { ...cover, sub: m[2].trim() };
+      else if (m[1] === 'by') cover = { ...cover, by: m[2].split('//')[0].trim() };
       i++; continue;
     }
     if (dominoes && (m = ln.match(LIST))) { const [t = '', sub = ''] = m[3].split('|').map((s) => s.trim()); if (t) dominoes.push({ title: t, sub }); i++; continue; }
@@ -61,18 +71,19 @@ function parseSlide(src) {
     push(`<p>${inline(para.join(' '))}</p>`);
   }
   if (dominoes && dominoes.length) return { blocks, popups: [], steps: dominoes.length - 1, show: false, dominoes, title, setting };
-  return { blocks, popups, steps: step, show, arena };
+  return { blocks, popups, steps: step, show, arena, lab, full, cover, end };
 }
 
 export class Deck {
   constructor(el) {
     this.el = el; this.slides = []; this.index = 0; this.step = 0; this.showIndex = -1;
     this.note = document.createElement('div'); this.note.className = 'notif'; el.parentElement.append(this.note);
-    this.shown = null; this._nt = null; this.onChange = null;
+    this.shown = null; this._nt = null; this.onChange = null; this.lab = null; this.warm = new Map();
   }
   async load(url = '/deck/slides.md') {
     const text = await fetch(url, { cache: 'no-store' }).then((r) => (r.ok ? r.text() : '# No slides yet\n\nAdd them to deck/slides.md'));
     this.slides = text.split(/^---\s*$/m).map(parseSlide).filter((s) => s.blocks.length || s.popups.length);
+    for (const s of this.slides) if (s.lab === 'dive') s.steps = DIVE_STOPS - 1; // (a press for each one after the first)
     this.showIndex = this.slides.findIndex((s) => s.show);
     const n = parseInt(location.hash.slice(1), 10);
     this.go(Number.isFinite(n) ? n - 1 : 0);
@@ -99,12 +110,35 @@ export class Deck {
   }
   render() {
     const s = this.slide; if (!s) return;
-    if (s.dominoes) { this.setPopup(null); this.el.innerHTML = ''; if (this.onChange) this.onChange(s, this.step); return; } // the 3D row draws this slide
+    if (this.lab && this.lab.step && this.up === s) { this.lab.step(this.step); if (this.onChange) this.onChange(s, this.step); return; } // an example that goes by steps moves on where it stands
+    if (this.lab) { this.lab.destroy(); this.lab = null; } this.up = s;
+    if (s.dominoes) { this.setPopup(null); this.el.classList.remove('full', 'cover', 'ending'); document.body.classList.remove('ended'); this.el.innerHTML = ''; if (this.onChange) this.onChange(s, this.step); return; } // the 3D row draws this slide
     let html = s.blocks.map((b) => `<div class="blk${b.step > this.step ? ' hidden-step' : ''}">${b.html}</div>`).join('');
-    this.setPopup(s.popups.find((q) => q.step === this.step) || null);
+    this.setPopup(s.popups.find((q) => q.step === this.step) || null); this.el.classList.toggle('full', !!(s.lab && s.full)); this.el.classList.toggle('cover', !!s.cover); this.el.classList.toggle('ending', s.end); document.body.classList.toggle('ended', s.end);
+    if (s.cover) html = `<div class="cv-pic"></div><div class="cv-words">${html}${s.cover.sub ? `<p class="cv-sub">${inline(s.cover.sub)}</p>` : ''}${s.cover.by ? `<p class="cv-by">${inline(s.cover.by)}</p>` : ''}</div>`;
     html += `<div class="pageno">${this.index + 1}</div>`;
+    const was = s.lab === 'dive' && this.el.querySelector('.cv-pic') ? [...this.el.children].map((c) => c.cloneNode(true)) : null; // from the title straight into the tooth: the stripe wipes it away (dive.js)
     this.el.innerHTML = html;
+    if (s.lab) { // an example to play with: it fills the slide under the title
+      const w = this.warm.get(s);
+      if (w) { this.warm.delete(s); this.el.append(w.box); this.lab = w.lab; w.at.remove(); if (w.lab.step) w.lab.step(this.step, true); } // it has been made already, out of sight
+      else { const box = document.createElement('div'); box.className = s.full ? 'lab whole' : 'lab'; this.el.append(box); import('./labs.js').then((L) => { if (box.isConnected) { this.lab = L.mountLab(box, s.lab); if (this.lab.step) this.lab.step(this.step, true); } }); }
+    }
+    if (was) { const g = document.createElement('div'); g.className = 'cover cv-going'; g.append(...was); this.el.append(g); setTimeout(() => g.remove(), 9000); }
     if (this.onChange) this.onChange(s, this.step);
+  }
+  // Make the slow examples ready while earlier slides are up, one at a time, the nearest first. Each is mounted under the slide, unseen
+  // and the size it will be; it draws a few frames there, so the graphics card has it all, and then rests until its slide comes.
+  async ahead(idle) {
+    const L = await import('./labs.js'); if (this._ahead) return; this._ahead = true;
+    try {
+      for (;;) {
+        const s = this.slides.find((q, i) => i > this.index && q.lab && L.slow(q.lab) && !this.warm.has(q)); if (!s) break;
+        await idle(); if (this.slides.indexOf(s) <= this.index) continue;
+        const at = this.el.cloneNode(false); at.removeAttribute('id'); at.className = 'inner warming' + (s.full ? ' full' : ''); at.style.cssText += ';position:absolute;inset:0;visibility:hidden;pointer-events:none;z-index:-1'; const box = document.createElement('div'); box.className = s.full ? 'lab whole' : 'lab'; at.append(box); this.el.parentElement.append(at);
+        this.warm.set(s, { box, at, lab: L.mountLab(box, s.lab) }); await new Promise((r) => setTimeout(r, 1500));
+      }
+    } finally { this._ahead = false; }
   }
   // The alert lives outside the slide's text so it can slide in and fade out on its own.
   setPopup(p) {

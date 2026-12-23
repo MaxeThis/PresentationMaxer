@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#070a1f">
-<title>Are You Smarter Than an AI?</title>
+<title>Game show</title>
 <link rel="stylesheet" href="/fonts.css">
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -83,16 +83,18 @@ const LETTERS = ['A', 'B', 'C', 'D'];
 
 function connect() {
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
-  ws.onopen = () => { $('#offline').hidden = true; if (joined) ws.send(JSON.stringify({ type: 'join', pid, name })); window.Arena?.open(ws); };
+  ws.onopen = () => { $('#offline').hidden = true; if (joined) ws.send(JSON.stringify({ type: 'join', pid, name })); window.Arena?.open(ws); window.Ask?.open(ws); };
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
     if (window.Arena?.msg(m)) return; // the Questions game (arena.js)
-    if (m.type === 'state') { state = m.state; skew = state.now - Date.now(); render(); }
+    if (m.type === 'deck' || m.type === 'mine') { if (window.Ask) window.Ask.msg(m); else (window.askEarly ||= []).push(m); return; } // questions on the slides (ask.js)
+    if (m.type === 'state') { state = m.state; name3(state.title); skew = state.now - Date.now(); render(); }
     if (m.type === 'event' && m.event.type === 'reset') { viewKey = ''; }
   };
   ws.onclose = () => { $('#offline').hidden = false; window.Arena?.closed(); setTimeout(connect, 1000); };
 }
 function now() { return Date.now() + skew; }
+function rerender() { viewKey = ''; render(); }
 function join() {
   const v = $('#name').value.trim();
   if (!v) { $('#name').focus(); return; }
@@ -106,7 +108,11 @@ function answer(i) {
   state.me.choice = i; viewKey = ''; render();
 }
 
-const logo = `<div class="logo">Are you smarter<br>than an <em>AI?</em></div>`;
+let logo = '', titled = '';
+async function name3(title) { // the show's name, as the questions file has it
+  if (title === titled) return; titled = title; document.title = title; const T = (await import('/title.js')).splitTitle(title);
+  logo = `<div class="logo">${esc(T.top)}<br>${esc(T.than)} <em>${esc(T.who)}</em></div>`; viewKey = ''; render();
+}
 function versus(s) {
   return `<div class="card versus"><div class="h"><div class="side">${esc(s.teams.humans)}</div><div class="n">${s.score.humans}</div></div><div style="color:var(--dim);font-weight:800">vs</div><div class="r"><div class="side">${esc(s.teams.ai)}</div><div class="n">${s.score.ai}</div></div></div>`;
 }
@@ -125,17 +131,19 @@ function render() {
   $('#who').textContent = s.me ? s.me.name : '';
   $('#pts').textContent = s.me ? s.me.score.toLocaleString() + ' pts' : '';
   const open = s.question && now() >= s.question.opensAt;
-  const key = [s.phase, s.qIndex, !!s.me, s.me?.choice, open, s.playerCount > 0 && !s.me].join('|');
+  const slides = s.phase === 'lobby' && s.stage !== 'show'; // the presenter is on the plain slides, not in the game show
+  const key = [s.phase, s.qIndex, !!s.me, s.me?.choice, open, s.playerCount > 0 && !s.me, slides, !!window.Ask].join('|');
   if (key === viewKey) return;
   viewKey = key; clearInterval(tick);
   const m = $('#main');
   if (!s.me) {
-    m.innerHTML = `${logo}<div class="card"><h2>Join the game</h2><p>You play on ${esc(s.teams.humans)}, against the machine.</p>
+    m.innerHTML = `${slides ? '' : logo}<div class="card"><h2>${slides ? 'Join in' : 'Join the game'}</h2><p>${slides ? 'One scan covers the whole talk: ask questions from any slide, and play the games when they start.' : `You play on ${esc(s.teams.humans)}, against ${'the machine'}.`}</p>
       <input id="name" maxlength="16" placeholder="Your name" autocomplete="off" autocapitalize="words" value="${esc(name)}">
       <button class="go" onclick="join()">I'm in</button></div>`;
     $('#name').addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
     return;
   }
+  if (slides && window.Ask) { window.Ask.home(m); return; } // ask a question, pinned to a slide (ask.js)
   if (s.phase === 'lobby' || s.phase === 'intro') {
     m.innerHTML = `${logo}<div class="card big"><div class="icon">${s.phase === 'lobby' ? '👀' : '🎬'}</div><h2>${s.phase === 'lobby' ? "You're in!" : 'Here we go'}</h2>
       <p class="pulse">${s.phase === 'lobby' ? 'Watch the big screen. The game starts soon.' : 'First question coming up…'}</p></div>`;
@@ -175,8 +183,8 @@ function render() {
   }
   if (s.phase === 'final') {
     const w = s.final.winner;
-    m.innerHTML = `${logo}<div class="card big ${w === 'humans' ? 'ok' : w === 'ai' ? 'no' : ''}"><div class="icon">${w === 'humans' ? '🏆' : w === 'ai' ? '🤖' : '🤝'}</div>
-      <h2>${w === 'humans' ? 'Humans win!' : w === 'ai' ? 'The AI wins' : "It's a tie"}</h2>
+    m.innerHTML = `${logo}<div class="card big ${w === 'humans' ? 'ok' : w === 'ai' ? 'no' : ''}"><div class="icon">${w === 'humans' ? '🏆' : w === 'ai' ? ('🤖') : '🤝'}</div>
+      <h2>${w === 'humans' ? 'Humans win!' : w === 'ai' ? ('The AI wins') : "It's a tie"}</h2>
       <div class="row" style="margin-top:14px"><span>Your score</span><span>${s.me.score.toLocaleString()}</span></div>
       <div class="row"><span>Your rank</span><span>${s.me.rank} of ${s.me.of}</span></div></div>` + versus(s);
   }
@@ -186,5 +194,6 @@ connect();
 window.addEventListener('pagehide', () => { try { ws.close(); } catch {} });
 </script>
 <script type="module" src="/arena.js"></script>
+<script type="module" src="/ask.js"></script>
 </body>
 </html>

@@ -5,8 +5,8 @@
     "ai": "M.O.L.A.R."
   },
   "teachers": [
-    "Doctor X",
-    "Doctor Y"
+    "Player One",
+    "Player Two"
   ],
   "lines": {
     "aiIntro": "Machine for Oral Logic And Reasoning. Never tired. Never unsure. Occasionally wrong.",
@@ -19,7 +19,7 @@
   "defaultReadSeconds": 4,
   "questions": [
     {
-      "category": "SAMPLE · Speed round",
+      "category": "Speed round",
       "text": "How many teeth are in a full adult set, wisdom teeth included?",
       "choices": [
         "28",
@@ -30,8 +30,8 @@
       "answer": 2,
       "seconds": 2,
       "readSeconds": 0,
-      "explain": "Sample question. 32: eight incisors, four canines, eight premolars and twelve molars.",
-      "citation": "Replace with your source.",
+      "explain": "32: eight incisors, four canines, eight premolars and twelve molars.",
+      "citation": "",
       "hostLine": "OK, we can slow it down for you guys.",
       "ai": {
         "seconds": 0.4,
@@ -39,7 +39,7 @@
       }
     },
     {
-      "category": "SAMPLE · Anatomy",
+      "category": "Anatomy",
       "text": "What is the hardest substance in the human body?",
       "choices": [
         "Bone",
@@ -48,14 +48,14 @@
         "Cartilage"
       ],
       "answer": 1,
-      "explain": "Sample question. Tooth enamel is about 96% mineral, which makes it harder than bone.",
-      "citation": "Replace with your source.",
+      "explain": "Tooth enamel is about 96% mineral, which makes it harder than bone.",
+      "citation": "",
       "ai": {
         "quip": "Enamel. Obviously."
       }
     },
     {
-      "category": "SAMPLE · Microbiology",
+      "category": "Microbiology",
       "text": "Which of these bacteria is most closely tied to tooth decay?",
       "choices": [
         "Escherichia coli",
@@ -64,15 +64,15 @@
         "Bacillus subtilis"
       ],
       "answer": 1,
-      "explain": "Sample question. Streptococcus mutans turns sugar into acid and sticks well to teeth.",
-      "citation": "Replace with your source.",
+      "explain": "Streptococcus mutans turns sugar into acid and sticks well to teeth.",
+      "citation": "",
       "ai": {
         "answer": 0,
         "quip": "Calculating… calculating…"
       }
     },
     {
-      "category": "SAMPLE · Home care",
+      "category": "Home care",
       "text": "How long should a good tooth brushing last?",
       "choices": [
         "30 seconds",
@@ -81,8 +81,8 @@
         "10 minutes"
       ],
       "answer": 2,
-      "explain": "Sample question. Two minutes, twice a day, is the usual advice.",
-      "citation": "Replace with your source.",
+      "explain": "Two minutes, twice a day, is the usual advice.",
+      "citation": "",
       "ai": {}
     }
   ]

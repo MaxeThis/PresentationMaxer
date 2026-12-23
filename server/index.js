@@ -10,11 +10,14 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createArena } from './arena.js';
+import { createRemote } from './remote.js';
+import { createQuestions, ASK_POINTS } from './questions.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 4747);
 const HOST_KEY = process.env.HOST_KEY || '';
-const QUESTIONS_FILE = process.env.QUESTIONS || path.join(ROOT, 'questions.json');
+const QUESTIONS_FILE = process.env.QUESTIONS ? path.resolve(process.env.QUESTIONS) : path.join(ROOT, 'questions.json');
+const DECK_DIR = process.env.DECK ? path.resolve(process.env.DECK) : path.join(ROOT, 'deck'); // the folder with slides.md
 
 // ---------------------------------------------------------------- questions
 function loadConfig() {
@@ -28,6 +31,7 @@ function loadConfig() {
       humans: raw.teams?.humans || 'Humans',
       ai: raw.teams?.ai || 'The AI',
     },
+    boot: Array.isArray(raw.boot) ? raw.boot.map(String) : null,
     teachers: Array.isArray(raw.teachers) ? raw.teachers.map(String) : [],
     lines: {
       aiIntro: raw.lines?.aiIntro || 'Never tired. Never unsure. Occasionally wrong.',
@@ -223,7 +227,8 @@ function hostNext() {
 
 // ---------------------------------------------------------------- public link
 let publicUrl = process.env.PUBLIC_URL || '';
-let qrSvg = '';
+let qrSvg = '', joinTo = '';
+let remote = null; // the presenter's phone remote (remote.js), made further down
 let linkNote = 'Getting a link for phones…';
 
 function lanUrl() {
@@ -238,9 +243,11 @@ function lanUrl() {
 async function setPublicUrl(url, note = '') {
   publicUrl = url;
   linkNote = note;
-  qrSvg = await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+  const join = process.env.JOIN || url; // (JOIN: the big screen's code leads there and not to this game: for a film)
+  joinTo = join; qrSvg = await QRCode.toString(join, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
   console.log(`\n  Phones join at: ${url}\n`);
   broadcastState();
+  if (remote) remote.refresh(); // its code carries the address too
 }
 
 // A fresh link takes about 40 seconds to work everywhere. A phone that tries it too soon
@@ -269,8 +276,11 @@ let tunnelChild = null;
 let tunnelDelay = 5000;
 const stopTunnel = () => { try { tunnelChild?.kill(); } catch {} };
 process.on('exit', stopTunnel);
-process.on('SIGINT', () => { stopTunnel(); process.exit(0); });
-process.on('SIGTERM', () => { stopTunnel(); process.exit(0); });
+// Node can hang for good inside process.exit() on a Mac, while it waits for the system's certificates. That leaves the
+// port taken, so after Ctrl+C the next start fails. There is nothing to save here, so end it outright.
+const quit = () => { stopTunnel(); process.kill(process.pid, 'SIGKILL'); };
+process.on('SIGINT', quit);
+process.on('SIGTERM', quit);
 
 function startTunnel() {
   if (process.env.PUBLIC_URL) return setPublicUrl(process.env.PUBLIC_URL);
@@ -320,9 +330,9 @@ app.get('/host', (req, res) => {
   if (!isHost(req, req.query.key)) return res.status(403).send('The host screen only opens on the presenter\'s laptop.');
   res.sendFile(path.join(ROOT, 'web/host/index.html'));
 });
-app.use('/host', express.static(path.join(ROOT, 'web/host')));
+app.use('/host', express.static(path.join(ROOT, 'web/host'), { setHeaders: (r) => r.set('Cache-Control', 'no-store') })); // (a refresh always brings the newest code)
 app.use('/assets', express.static(path.join(ROOT, 'web/assets')));
-app.use('/deck', express.static(path.join(ROOT, 'deck'), { etag: false, maxAge: 0 }));
+app.use('/deck', express.static(DECK_DIR, { etag: false, maxAge: 0 }));
 app.use('/vendor/three', express.static(path.join(ROOT, 'node_modules/three')));
 app.use('/fonts/bungee', express.static(path.join(ROOT, 'node_modules/@fontsource/bungee/files')));
 app.use('/fonts/outfit', express.static(path.join(ROOT, 'node_modules/@fontsource/outfit/files')));
@@ -340,13 +350,47 @@ app.get('/control/status', (req, res) => {
   if (!isHost(req, req.query.key)) return res.status(403).end();
   res.json({ phase: game.phase, hostScreens: [...sockets].filter(s => s.role === 'host').length, showStage: hostStage });
 });
+// The presenter's phone remote. The page is open to all, but it can do nothing until a phone is paired (remote.js).
+// A paired phone opens it with its key in the address. The page then names its manifest with that key from the
+// first byte: an iPhone reads the manifest when the page loads, and would miss a key added later.
+const remoteKey = (req) => (/^[A-Za-z0-9_-]{20,64}$/.test(String(req.query.k || '')) ? String(req.query.k) : '');
+app.get('/remote', (req, res) => {
+  const k = remoteKey(req);
+  fs.readFile(path.join(ROOT, 'web/remote/index.html'), 'utf8', (err, html) => {
+    if (err) return res.status(500).end();
+    res.set('Cache-Control', 'no-store').set('Referrer-Policy', 'no-referrer').type('html')
+      .send(k ? html.replace('href="/remote.webmanifest"', `href="/remote.webmanifest?k=${k}"`) : html);
+  });
+});
+// Its manifest, so it can sit on the home screen as an app, upright. A paired phone asks for it with its key,
+// and the app then opens already paired.
+app.get('/remote.webmanifest', (req, res) => {
+  const k = remoteKey(req);
+  res.set('Cache-Control', 'no-store').type('application/manifest+json').send(JSON.stringify({
+    name: 'Slide Remote', short_name: 'Remote', id: '/remote', start_url: '/remote' + (k ? '?k=' + k : ''), scope: '/',
+    display: 'standalone', orientation: 'portrait', background_color: '#070a1f', theme_color: '#070a1f',
+    icons: [{ src: '/remote-app/icon-192.png', sizes: '192x192', type: 'image/png' }, { src: '/remote-app/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }],
+  }));
+});
+app.use('/remote-app', express.static(path.join(ROOT, 'web/remote')));
+app.get('/frame/:key', (req, res) => asks.frame(req, res)); // a small picture of a slide, for a phone that is asking about it
+app.get('/title.js', (req, res) => res.sendFile(path.join(ROOT, 'web/title.js')));
 app.use('/', express.static(path.join(ROOT, 'web/player')));
 
 // ---------------------------------------------------------------- sockets
 const wss = new WebSocketServer({ server, path: '/ws' });
 const sockets = new Set(); // {ws, role, pid}
-const arena = createArena({ sockets, players }); // the Questions game (::arena); it shares only the players and the sockets
 let hostStage = 'slide'; // what the host screen is showing: slide | show | done
+// Points given by hand: for a question the presenter answers, or a raised hand the presenter calls on.
+function award(pid, points) { const p = players.get(pid); if (!p) return; p.score += points; broadcastState(); }
+const arena = createArena({ sockets, players, onCall: (pid) => award(pid, ASK_POINTS) }); // the Questions game (::arena); it shares only the players and the sockets
+const asks = createQuestions({ sockets, players, send, award });
+// The phone remote reaches this laptop over the room's network. REMOTE_URL names another address to put in its
+// code (say, the site this runs on one day). With a link from outside up, the big screen can offer that too.
+remote = createRemote({
+  sockets, send, file: process.env.REMOTE_KEYS || path.join(ROOT, '.remote-keys.json'),
+  urls: () => { const wifi = process.env.REMOTE_URL || lanUrl(); return { wifi, net: /^https:/.test(publicUrl) && publicUrl !== wifi ? publicUrl : null }; },
+}); // questions typed on phones while the plain slides are up
 
 const BAD = /\b(fuck|shit|bitch|cunt|dick|cock|pussy|nigg|fag|slut|whore|rape|penis|vagina)/i;
 function cleanName(s) {
@@ -365,11 +409,13 @@ function baseState() {
   const s = {
     now: Date.now(),
     title: config.title,
+    boot: config.boot,
     teams: config.teams,
     teachers: config.teachers,
     lines: config.lines,
     passMark: config.passMark,
     phase: game.phase,
+    stage: hostStage,
     qIndex: game.qIndex,
     qTotal: config.questions.length,
     score: game.score,
@@ -403,9 +449,9 @@ function baseState() {
 function stateFor(sock) {
   const s = baseState();
   if (sock.role === 'host') {
-    s.joinUrl = publicUrl;
+    s.joinUrl = joinTo;
     s.qrSvg = qrSvg;
-    s.linkNote = linkNote;
+    s.film = !!process.env.JOIN; s.linkNote = process.env.JOIN ? '' : linkNote;
     s.players = connectedPlayers().map(p => ({ pid: p.pid, name: p.name }));
     s.top = leaderboard().slice(0, 5).map(({ name, score }) => ({ name, score }));
     if (game.round) s.manualChoice = game.round.manualChoice;
@@ -436,15 +482,23 @@ wss.on('connection', (ws, req) => {
   const wantsHost = url.searchParams.get('role') === 'host';
   const sock = { ws, role: wantsHost && isHost(req, url.searchParams.get('key')) ? 'host' : 'player', pid: null };
   if (wantsHost && sock.role !== 'host') { ws.close(4003, 'not host'); return; }
+  if (url.searchParams.get('role') === 'remote') { // the presenter's phone: only with the code on the big screen, or a key from an earlier scan
+    if (!remote.admit(sock, url.searchParams)) { ws.close(4003, 'not paired'); return; }
+    sock.role = 'remote';
+  }
   sockets.add(sock);
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
   send(sock, { type: 'state', state: stateFor(sock) });
+  asks.hello(sock);
+  remote.hello(sock);
 
   ws.on('message', (data) => {
     let m; try { m = JSON.parse(String(data)); } catch { return; }
+    if (sock.role === 'remote') { if (!Array.isArray(m)) remote.phoneMessage(sock, m); return; }
     if (Array.isArray(m)) return arena.message(sock, m); // arrays belong to the Questions game
-    if (sock.role === 'host') return hostMessage(m);
+    if (sock.role === 'host') return hostMessage(m, sock);
+    if (asks.playerMessage(sock, m)) return;
     if (m.type === 'join') {
       const pid = String(m.pid || '').slice(0, 40);
       if (!pid) return;
@@ -460,6 +514,7 @@ wss.on('connection', (ws, req) => {
       }
       sock.pid = pid;
       broadcastState();
+      asks.hello(sock);
     } else if (m.type === 'answer') {
       const p = players.get(sock.pid);
       const r = game.round;
@@ -484,6 +539,7 @@ wss.on('connection', (ws, req) => {
 
   ws.on('close', () => {
     sockets.delete(sock);
+    remote.bye(sock);
     if (sock.pid) {
       const still = [...sockets].some(s => s.pid === sock.pid);
       const p = players.get(sock.pid);
@@ -492,7 +548,9 @@ wss.on('connection', (ws, req) => {
   });
 });
 
-function hostMessage(m) {
+function hostMessage(m, sock) {
+  if (asks.hostMessage(m)) return;
+  if (remote.hostMessage(m, sock)) return;
   if (m.type === 'next') hostNext();
   else if (m.type === 'reset') { resetGame({ keepPlayers: !m.clearPlayers }); broadcastEvent({ type: 'reset' }); broadcastState(); }
   else if (m.type === 'manual' && game.round && (game.phase === 'question' || game.phase === 'locked')) {
@@ -504,6 +562,7 @@ function hostMessage(m) {
     broadcastState();
   } else if (m.type === 'stage') {
     hostStage = String(m.stage);
+    broadcastState(); // phones show the game while the show is on, and the ask screen while the slides are
   } else if (m.type === 'arena') {
     arena.set(!!m.on);
   }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PresentationMaxer</title>
+<title>Slides</title>
 <link rel="stylesheet" href="/fonts.css">
 <script type="importmap">{ "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }</script>
 <style>
@@ -26,6 +26,21 @@
   #slide img { max-width: 100%; max-height: 700px; }
   #slide .pageno { position: absolute; right: 60px; bottom: 40px; font: 28px Arial, sans-serif; color: #000; }
   #slide .hidden-step { visibility: hidden; }
+  /* the slide that opens the deck */
+  #slide .inner.cover { padding: 0; background: #05060a; color: #fff; }
+  .cover .cv-pic { position: absolute; inset: 0; background: url(/assets/dive/cover.jpg) 50% 50% / cover no-repeat; }
+  .cv-going { position: absolute; inset: 0; z-index: 5; pointer-events: none; } #slide .cv-going *, #slide .cv-going *::after { animation: none !important; }
+  .cover .cv-pic::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(5,6,10,.92) 0, rgba(5,6,10,.6) 38%, transparent 66%); }
+  @keyframes cvpic { from { transform: scale(1.12); } to { transform: none; } }
+  .cover .cv-words { position: absolute; left: 130px; top: 0; bottom: 0; width: 1100px; display: flex; flex-direction: column; justify-content: center; }
+  #slide .cover .blk h1, #slide .inner.cover h1 { font: 800 148px/.98 Outfit, Arial, sans-serif; letter-spacing: -.035em; margin: 0 0 34px; text-wrap: balance; }
+  #slide .cv-sub { font: 600 118px/1.05 Outfit, Arial, sans-serif; letter-spacing: -.025em; color: #FF9C45; margin: 0 0 84px; }
+  #slide .cv-by { font: 600 38px/1.2 Outfit, Arial, sans-serif; color: rgba(255,255,255,.86); margin: 0; }
+  .cover .cv-words > * { animation: cvin 1.1s cubic-bezier(.2,.8,.2,1) both; } .cover .cv-sub { animation-delay: .18s !important; } .cover .cv-by { animation-delay: .36s !important; }
+  @keyframes cvin { from { opacity: 0; transform: translateY(34px); } }
+  .cover .pageno, .ending .pageno { display: none; }
+  #slide .inner.ending { padding: 0; background: #000; display: flex; align-items: center; justify-content: center; text-align: center; } #slide .inner.ending h1 { font: 900 300px/1 Outfit, Arial, sans-serif; letter-spacing: -.03em; color: #fff; margin: 0; }
+  body.ended, body.ended #deck, body.ended #slide { background: #000 !important; }
   /* the low-battery alert, drawn like a macOS notification: top right, slides in, fades when closed */
   .notif { position: absolute; top: 22px; right: 22px; width: 452px; min-height: 84px; display: flex; gap: 14px; align-items: center; padding: 15px 18px 15px 16px;
     border-radius: 22px; background: rgba(245, 245, 247, .86); -webkit-backdrop-filter: blur(40px) saturate(1.8); backdrop-filter: blur(40px) saturate(1.8);
@@ -183,6 +198,7 @@
   #skipbtn { position: fixed; z-index: 6; --u: min(1vw, 1.78vh); right: calc(1.2 * var(--u)); bottom: calc(.8 * var(--u)); display: none; cursor: pointer; user-select: none; -webkit-user-select: none; white-space: nowrap; font: 800 calc(1.1 * var(--u)) 'Outfit', system-ui, sans-serif; color: rgba(255, 255, 255, .85); background: rgba(22, 22, 26, .72); border: 1px solid rgba(255, 255, 255, .3); border-radius: 99px; padding: calc(.4 * var(--u)) calc(1.2 * var(--u)); }
   #skipbtn:hover { color: #fff; background: rgba(22, 22, 26, .95); }
   #skipbtn.on { display: block; }
+  .film #count, .film #answered:empty, .film #hostnote { display: none; } .film #skipbtn, .film #nextbtn, .film #backbtn { transition: opacity .3s; } .film.nocursor #skipbtn, .film.nocursor #nextbtn, .film.nocursor #backbtn { opacity: 0; } /* while filming, the buttons are there only while the mouse moves */
   #skipbtn.up { bottom: calc(4 * var(--u)); } /* in the show, above the Next button */
   #backbtn.armed { color: #1a1205; background: #ffb52e; border-color: #ffb52e; }
 </style>
@@ -198,7 +214,7 @@
     <div class="team r"><div class="num display" id="numR">0</div><div><div class="name" id="nameR"></div><div class="tag" id="tagR"></div></div></div>
   </div>
   <div id="lobby" class="off">
-    <h2 class="display">Scan to play<br>against the <em>AI</em></h2>
+    <h2 class="display">Scan to play<br>against <em id="versus">the AI</em></h2>
     <div id="qr"></div>
     <div id="joinurl"></div><div id="linknote"></div>
     <div id="count"><b>0</b> players in</div>

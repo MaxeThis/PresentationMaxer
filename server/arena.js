@@ -11,8 +11,11 @@
 //   to the host ["h", tick, [everyone], [food], [events]]
 //   to both     ["m", players, [top five: id, size, ...], [map: id, x/8, y/8, ...]]   about twice a second
 //   from phone  ["i", seq, dx, dy]   the thumb, each -100..100, sent only when it changes
+//   from phone  ["hand", 1 or 0]     raise or lower your hand to ask a question out loud
+//   from host   ["call", id]         the presenter calls on a raised hand: it comes down, and that blob grows and is safe a while
+// Hands go out as { k: 'hands', h: [id, ...] }, first up first, whenever they change; a call as { k: 'called', id, gain }.
 // others/everyone: id, x, y, radius, shield(0/1) per blob. food: slot, x, y, kind (0 = eaten) per change.
-// events: kind, id, by, x, y  (1 swallowed, 2 brushed off, 3 scrubbed but alive).
+// events: kind, id, by, x, y  (1 swallowed, 2 swept off by the brush).
 import { performance } from 'node:perf_hooks';
 import * as R from '../web/player/arena-rules.js';
 
@@ -22,6 +25,7 @@ const ROUND = Math.round(Number(process.env.ARENA_ROUND || 120) * HZ);   // step
 const PODIUM = Math.round(Number(process.env.ARENA_PODIUM || 6) * HZ);   // steps of podium
 const RESPAWN = 2 * HZ, SHIELD = 3 * HZ, GRACE = 8 * HZ, HOSTLESS = 20 * HZ;
 const FOOD_CAP = 400, TINTS = 18;
+const CALL_GAIN = 30, CALL_SAFE = 15 * HZ; // a blob that is called on grows by this much, and nothing can swallow it while its owner talks
 const LOG = !!process.env.ARENA_LOG;
 const TITLE = 'Biofilm Brawl';
 // Sample players the server plays by itself, so the board is never empty. ARENA_BOTS=0 turns them off.
@@ -30,7 +34,7 @@ const BOT_NAMES = ['S. mutans', 'Lactobacillus', 'Actinomyces', 'Veillonella', '
   'S. sobrinus', 'T. denticola', 'Capnocytophaga', 'S. mitis', 'Eikenella', 'Tannerella', 'S. sanguinis', 'S. gordonii', 'Pellicle', 'Calculus'];
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-export function createArena({ sockets, players }) {
+export function createArena({ sockets, players, onCall = null }) {
   const meta = new WeakMap(); // socket -> what this game knows about it
   let S = null, serial = 0;
   const raw = (sock, str) => { if (sock.ws.readyState === 1) sock.ws.send(str); };
@@ -49,7 +53,7 @@ export function createArena({ sockets, players }) {
       ev: [], add: [], del: [],
       round: { n: 1, phase: 'play', end: ROUND, top: null },
       brush: null, brushId: 0, brushEnd: 0, nextBrush: 4 * HZ,
-      lastHost: 0,
+      lastHost: 0, handSeq: 0,
       stat: { n: 0, sum: 0, max: 0, maxAt: 0, late: 0, cpu: 0, cpuMax: 0, ring: new Float32Array(4096), pn: 0, pb: 0, pmax: 0, hn: 0, hb: 0, hmax: 0, skipped: 0 },
     };
     serial++;
@@ -92,7 +96,7 @@ export function createArena({ sockets, players }) {
     }
     e.x = best[0]; e.y = best[1]; e.vx = 0; e.vy = 0;
     e.m = M0; e.r = R.radius(M0); e.alive = true; e.back = 0; e.by = 0;
-    e.shield = S.tick + SHIELD; e.scrub = 0;
+    e.shield = Math.max(S.tick + SHIELD, e.shield || 0); e.scrub = 0;
   }
   function addEnt(pid) {
     const id = S.nextId++;
@@ -100,7 +104,7 @@ export function createArena({ sockets, players }) {
       id, pid, name: players.get(pid).name, tint: (id - 1) % TINTS,
       x: 0, y: 0, vx: 0, vy: 0, m: M0, r: R.radius(M0), alive: true, back: 0, by: 0, shield: 0, scrub: 0,
       ix: 0, iy: 0, pix: 0, piy: 0, pseq: 0, pnew: false, ack: 0, ackTick: 0,
-      seen: S.tick, rank: 0, wire: '',
+      seen: S.tick, rank: 0, wire: '', hand: 0,
     };
     spawn(e);
     S.ents.push(e); S.byPid.set(pid, e);
@@ -156,7 +160,11 @@ export function createArena({ sockets, players }) {
     const i = S.ents.indexOf(e); if (i >= 0) S.ents.splice(i, 1);
     if (S.byPid.get(e.pid) === e) S.byPid.delete(e.pid);
     S.del.push(e.id);
+    if (e.hand) sayHands();
   }
+  // Raised hands, first up first.
+  const hands = () => S.ents.filter((e) => e.hand).sort((a, b) => a.hand - b.hand).map((e) => e.id);
+  function sayHands() { toAll(obj({ k: 'hands', h: hands() })); }
   function foodList() {
     const out = [];
     for (let i = 0; i < FOOD_CAP; i++) if (S.ft[i]) out.push(i, S.fx[i], S.fy[i], S.ft[i]);
@@ -172,7 +180,7 @@ export function createArena({ sockets, players }) {
     raw(sock, obj({
       k: 'on', title: TITLE, tick: S.tick, me: e ? e.id : -1,
       roster: S.ents.map((x) => [x.id, x.name, x.tint]),
-      food: foodList(), round: roundInfo(e), brush: S.brush,
+      food: foodList(), round: roundInfo(e), brush: S.brush, hands: hands(),
     }));
   }
   // Every step: match the sockets to blobs. A phone that joins late gets a blob at once; one that drops keeps its
@@ -216,7 +224,12 @@ export function createArena({ sockets, players }) {
     const want = Math.min(300, 150 + 2 * S.ents.length) - S.fnat;
     if (want <= 0) return;
     let n = S.tick < 3 ? want : Math.ceil(want * 0.04);
-    while (n-- > 0) addFood(Math.random() < 0.06 ? 2 : 1, 30 + Math.random() * (W - 60), 30 + Math.random() * (H - 60));
+    const b = S.brush;
+    while (n-- > 0) {
+      let x, y, tries = 0;
+      do { x = 30 + Math.random() * (W - 60); y = 30 + Math.random() * (H - 60); } while (b && ++tries < 8 && Math.abs(R.brushUV(b, x, y, UV).v) < b[3] + 14); // not in the brush's lane
+      addFood(Math.random() < 0.06 ? 2 : 1, x, y);
+    }
   }
 
   // ------------------------------------------------------------ the toothbrush
@@ -226,7 +239,7 @@ export function createArena({ sockets, players }) {
     let c = hw + Math.random() * (cross - 2 * hw);
     if (lead && lead.alive && Math.random() < 0.55) c = (axis ? lead.x : lead.y) + (Math.random() - 0.5) * 160; // it leans toward the leader
     c = Math.round(clamp(c, hw, cross - hw));
-    const b = [++S.brushId, axis, c, hw, Math.random() < 0.5 ? 1 : -1, S.tick, S.tick + R.BRUSH_WARN, Math.round((axis ? 800 : 1000) / HZ * 100) / 100, 260];
+    const b = [++S.brushId, axis, c, hw, Math.random() < 0.5 ? 1 : -1, S.tick, S.tick + R.BRUSH_WARN, Math.round((axis ? 800 : 1000) / HZ * 100) / 100, axis ? 480 : 400];
     S.brush = b; S.brushEnd = R.brushEndTick(b);
     toAll(obj({ k: 'brush', b }));
   }
@@ -235,21 +248,21 @@ export function createArena({ sockets, players }) {
     if (!b) { if (S.tick >= S.nextBrush) planBrush(); return; }
     if (S.tick > S.brushEnd) { S.brush = null; S.nextBrush = S.tick + Math.round((6 + Math.random() * 4) * HZ); return; }
     const u1 = R.brushLead(b, S.tick); if (u1 <= 0) return;
-    const u0 = u1 - b[8], hw = b[3], uv = { u: 0, v: 0 };
+    const u0 = u1 - b[8], hw = b[3], uv = UV;
+    // It wipes the tooth clean: every crumb under the head goes, and nothing grows back in the lane while it is out.
+    const fx = S.fx, fy = S.fy, ft = S.ft;
+    for (let i = 0; i < FOOD_CAP; i++) {
+      if (!ft[i]) continue;
+      R.brushUV(b, fx[i], fy[i], uv);
+      if (uv.u <= u1 && uv.u >= u0 && uv.v <= hw && uv.v >= -hw) eatFood(i);
+    }
+    // And it takes every blob it touches, whatever its size, shield or no shield.
     for (const e of S.ents) {
-      if (!e.alive || e.scrub === b[0] || S.tick < e.shield) continue;
+      if (!e.alive) continue;
       R.brushUV(b, e.x, e.y, uv);
       const du = Math.max(u0 - uv.u, 0, uv.u - u1), dv = Math.max(Math.abs(uv.v) - hw, 0), rr = e.r * 0.8;
       if (du * du + dv * dv >= rr * rr) continue;
-      e.scrub = b[0];
-      if (e.m < M0 * 1.4) { kill(e, null); continue; }
-      const lost = e.m * 0.5;
-      e.m = Math.max(M0 * 0.8, e.m - lost); e.r = R.radius(e.m);
-      S.ev.push(3, e.id, 0, Math.round(e.x), Math.round(e.y));
-      for (let n = Math.min(10, Math.floor(lost * 0.5 / R.FOOD[3])); n > 0; n--) { // half of what comes off is left behind as bits
-        const a = Math.random() * 6.283, d = e.r + 20 + Math.random() * 70;
-        addFood(3, e.x + Math.cos(a) * d, e.y + Math.sin(a) * d);
-      }
+      kill(e, null);
     }
   }
   function kill(e, by) {
@@ -410,13 +423,23 @@ export function createArena({ sockets, players }) {
       if (!S) raw(sock, obj({ k: 'off' }));
       return;
     }
+    if (k === 'call' && sock.role === 'host') { // the presenter calls on a raised hand
+      if (!S) return;
+      const e = S.ents.find((x) => x.id === (m[1] | 0)); if (!e || !e.hand) return;
+      e.hand = 0;
+      e.m = Math.min(R.MCAP, e.m + CALL_GAIN); e.r = R.radius(e.m); e.shield = Math.max(e.shield, S.tick + CALL_SAFE);
+      toAll(obj({ k: 'called', id: e.id, gain: CALL_GAIN })); sayHands();
+      if (onCall && !e.bot) onCall(e.pid);
+      return;
+    }
     if (k === '?' && sock.role === 'host') { raw(sock, obj({ k: 'stats', stats: stats() })); return; } // the server's own numbers, for testing
     if (!S) return;
     const mt = meta.get(sock); if (!mt) return;
-    if (k === 'i') {
+    if (k === 'i' || k === 'hand') {
       const e = mt.ent; if (!e || S.byPid.get(e.pid) !== e) return;
       const sec = Math.floor(S.tick / HZ); if (sec !== mt.sec) { mt.sec = sec; mt.cnt = 0; }
       if (++mt.cnt > 40) return;
+      if (k === 'hand') { const up = !!m[1]; if (up !== !!e.hand) { e.hand = up ? ++S.handSeq : 0; sayHands(); } return; }
       const seq = m[1] | 0; if (seq <= e.pseq) return;
       let dx = clamp(Number(m[2]) || 0, -100, 100) / 100, dy = clamp(Number(m[3]) || 0, -100, 100) / 100;
       const len = Math.hypot(dx, dy); if (len > 1) { dx /= len; dy /= len; }

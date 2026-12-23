@@ -3,17 +3,22 @@
 A slide deck you write as plain text and click through in a browser. It looks like plain black-on-white slides until it does not:
 
 - **A game show bursts out of a slide.** Steam vents from the slide, the camera pulls back, and the slide turns out to be the big screen of a 3D studio. The room plays on their phones as Team Human against M.O.L.A.R., a half-man half-machine contestant, in "Are You Smarter Than an AI?".
-- **A domino chain.** One list line is one domino. A rider on a dirt bike slaps the slide over with a squeegee, the row falls click by click, each domino bigger than the last, and the giant at the end comes down on the camera. It can stand on a bare floor or run to scale through a model of downtown Baltimore.
+- **An X-ray you aim live.** Drag the tube and the film changes as you watch: foreshortening, elongation, overlapped contacts, and "same lingual, opposite buccal" with two files and a mystery bead. The film is worked out ray by ray on the graphics chip, not drawn.
+- **A panoramic X-ray to click through,** with a list of findings and a quiz. It shows no real patient: it was computed from a 3D model.
+- **A fall into a tooth,** from a whole molar through enamel rods, dentin tubules and collagen to the atoms, with the scale down the side.
+- **Light, bent and measured.** A torch you drag through glass, water and enamel, and a curing light that shows what tip size and distance do.
+- **A domino chain.** One list line is one domino. The slide tips over and starts the row, it falls click by click, each domino bigger than the last, and the giant at the end comes down on the camera.
 - **A live phone game on the Questions slide.** Biofilm Brawl: everyone steers a blob of plaque, eats sugar, swallows smaller blobs and dodges the toothbrush.
 
 Every move plays backward too, so the back key never cuts.
 
 | | |
 |---|---|
-| ![The game show studio](docs/show.jpg) | ![The rider and the domino row](docs/ride.jpg) |
-| ![The row in downtown Baltimore](docs/city.jpg) | ![Biofilm Brawl on the Questions slide](docs/arena.jpg) |
+| ![The game show studio](docs/show.jpg) | ![The domino row](docs/dominoes.jpg) |
+| ![The live X-ray](docs/xray.jpg) | ![The panoramic X-ray](docs/pan.jpg) |
+| ![The fall into a tooth](docs/tooth.jpg) | ![Biofilm Brawl on the Questions slide](docs/arena.jpg) |
 
-It needs no build step and no sound or picture files. The 3D is [three.js](https://threejs.org), the sound is made in the browser, and the phones talk to a small Node server on your laptop.
+It needs no build step and no sound files. The 3D is [three.js](https://threejs.org), the sound is made in the browser, and the phones talk to a small Node server on your laptop.
 
 The sample content is dental, because that is the talk it was built for. Swap in your own slides and questions.
 
@@ -49,6 +54,7 @@ Phones join by scanning the QR code on the screen. They must reach your laptop:
 | Shift+R | Restart the game from the lobby |
 | Shift+X | Leave the show and go back to the slides |
 | **Skip game** button (bottom right) | Shown only while the game show runs: leaves it at once, on to the slide after it |
+| P | Show or hide the code that turns your phone into the remote. Shift+P unpairs every phone |
 | Shift+G | Jump to the slide that launches the show |
 
 A press during the steam sequence skips to the end of it.
@@ -88,7 +94,7 @@ Each question:
 - `answer` counts from 0, so 0 is A and 1 is B.
 - Leave `ai.answer` out and the machine is right. Set it to a wrong choice to make the machine miss that one.
 - `ai.seconds` is how fast it buzzes in.
-- At the top of the file: `teachers` (the names on the Team Human card), `lines` (intro and winning lines), `teams`, `passMark`.
+- At the top of the file: `title` (the show's name, drawn on the screens, the sign and the phones), `boot` (the lines the studio types as it wakes), `teachers` (the names on the Team Human card), `lines` (intro and winning lines), `teams`, `passMark`.
 - Three to five questions keeps it short. Press Shift+R after an edit to reload.
 
 ## Your slides: `deck/slides.md`
@@ -97,15 +103,16 @@ Plain text. A line of three dashes starts a new slide. `#` and `##` make titles,
 
 - `::pause` holds what follows until the next click.
 - `::dominoes` turns the slide into a 3D row of dominoes in orange, black and gray. On the way in, the slide before it tips over like a slab onto a run of little dominoes, and the camera rides them to the first named one; a click hurries that along. Every part runs backward too: back stands the row up one at a time, back at the first one rewinds the way in onto the slide before, back during the crash lifts the giant again, and back from the slide after replays the crash in reverse. Each list line after it, written `Title | note`, is one domino, smallest first. Each click fells one onto the next. Click fast and the row falls faster; press back mid-fall and the domino is caught and pulled upright. The click after the last one swings the camera round, drops the giant on it, and the dust clears onto the next slide. The slide's heading shows as a small title.
-- `::dominoes baltimore` stands the row in downtown Baltimore, to scale (1 unit is 1.5 m). It starts at the kerb by the University of Maryland dental school, runs down West Baltimore Street, through University Square Park, along West Redwood Street to South Eutaw Street, and ends 125 m tall across West Lombard Street beside the Bromo Seltzer Tower (88 m). Unnamed dominoes fill the gaps, so one click fells a whole run up to the next named one. The slide needs at least six list lines; nine is what the places were chosen for. The last click is watched from the roof of the hotel the giant lands on, square in front of it, and the hotel breaks up as the giant comes down (`fracture` and `crumble` in `web/host/dominoes.js`, lumps in `web/host/rubble.js`); back stands it all up again. The route, sizes and camera spot are at the top of `web/host/baltimore.js`. The city model is `web/host/city.js`, built from OpenStreetMap data in `web/host/city-data.json` (`node tools/city-fetch.mjs` fetches it again); the slide shows the map credit, which the licence requires. `web/host/city-preview.html` shows the city alone. If the city fails to load, the row stands on the bare floor as plain `::dominoes` does.
-- The way into any `::dominoes` slide is a drive-by: a rider on an orange dirt bike comes up from behind the camera, slaps the slide over with a squeegee, and rides off up the row on the back wheel with the camera behind. Back plays it in reverse. The rider is `web/host/rider.js` (a cartoon in scrubs, drawn in code; `web/host/rider-preview.html` shows it alone); the ride, its timing and its camera are `ride`, `rode` and `chase` in `web/host/dominoes.js`; the engine and the slap are `motor` and `smack` in `web/host/sfx.js`. The engine's note (two blips coming in, three gears riding off) is `revs` in `dominoes.js`. The rider's hair and body move from the `wind` and `time` fields that `ride` passes to `pose()`. In Baltimore the air is kept thin and the sky has a glow at the horizon (`dom.haze`, `dom.deep` and the sky dome in `web/host/baltimore.js`), and a building in the camera's way turns to faint glass, so no part of the city in view is missing. If `rider.js` is missing, the slide just tips over by itself.
+- `::lab name` fills the slide under its title with something to play with: `refraction`, `curing`, `xray`, `slob`, `pan` or `dive`. The code is in `web/host/labs.js`, `xray.js`, `pan.js` and `dive.js`.
 - `::popup Title | Body | 10` shows a Mac-style alert in the top right on the next click. The number draws a battery at that percent. Click its X, or click anywhere, and it fades.
 - `::show` marks the slide that launches the game. The slide after it is where you land when the game ends.
+- `::title Line` makes a slide the opening one: its heading large on a dark picture, with this line under it. `::by Name` adds a name below.
+- `::end` makes the closing slide: its heading alone, white on black.
 - `::arena` runs the Questions game while the slide is up. See below.
 
 ## Questions game
 
-The last slide, `# Questions?`, carries `::arena`. While it is up, the room plays Biofilm Brawl on their phones. The big screen shows the whole board, the top five, the player count and the join code.
+The sample deck does not use this one. To add it, end your deck with a slide that holds `# Questions?` and `::arena`. While it is up, the room plays Biofilm Brawl on their phones. The big screen shows the whole board, the top five, the player count and the join code.
 
 - It starts when you reach the slide and stops when you go back. Phones then show what they showed before.
 - Phones that joined the game show are already in. New phones scan the code on the slide and drop straight in.
@@ -169,7 +176,7 @@ M.O.L.A.R. is an original design, not a likeness of any actor or film character.
 
 The code and the 3D models are under the MIT licence: see `LICENSE`. Use them, change them, and present with them.
 
-- The Baltimore map data in `web/host/city-data.json` is © OpenStreetMap contributors, under the [Open Database License](https://opendatacommons.org/licenses/odbl/), not MIT: see `NOTICE`. Keep the credit that the slide shows.
+- The teeth, the X-ray volume and the panoramic picture in `web/assets/xray/` are made from BodyParts3D, © The Database Center for Life Science, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They were changed: cut, placed, turned into a density volume, and given made-up findings. Keep the credit that the slides show.
 - [three.js](https://threejs.org), Express, ws and qrcode are MIT. The Outfit and Bungee fonts are under the SIL Open Font License. `npm install` fetches all of them.
 
 Nothing here is medical advice. The sample questions are placeholders: check your own against your sources.
